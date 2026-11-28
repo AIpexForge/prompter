@@ -92,7 +92,8 @@ final class SpeechFollower: @unchecked Sendable {
             shouldRotate = age >= maxEpochSeconds || (age > 10 && quietFor >= rotateOnSilence)
         }
         let t = now.timeIntervalSinceReferenceDate
-        Task { @MainActor in cb?(db, t) }
+        let levelCb = cb
+        Task { @MainActor in levelCb?(db, t) }
         if shouldRotate { startEpoch() }
     }
 
