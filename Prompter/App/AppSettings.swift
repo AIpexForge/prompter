@@ -12,6 +12,7 @@ final class AppSettings {
     var fontSize: Double { didSet { defaults.set(fontSize, forKey: "fontSize") } }
     var textColorHex: String { didSet { defaults.set(textColorHex, forKey: "textColorHex") } }
     var highlightColorHex: String { didSet { defaults.set(highlightColorHex, forKey: "highlightColorHex") } }
+    var backgroundColorHex: String { didSet { defaults.set(backgroundColorHex, forKey: "backgroundColorHex") } }
     var backgroundOpacity: Double { didSet { defaults.set(backgroundOpacity, forKey: "backgroundOpacity") } }
     var lookAheadCount: Int { didSet { defaults.set(lookAheadCount, forKey: "lookAheadCount") } }
     var pauseAfter: Double { didSet { defaults.set(pauseAfter, forKey: "pauseAfter") } }
@@ -38,6 +39,7 @@ final class AppSettings {
         fontSize = defaults.object(forKey: "fontSize") as? Double ?? 34
         textColorHex = defaults.string(forKey: "textColorHex") ?? "#FFFFFF"
         highlightColorHex = defaults.string(forKey: "highlightColorHex") ?? "#FFD60A"
+        backgroundColorHex = defaults.string(forKey: "backgroundColorHex") ?? "#000000"
         backgroundOpacity = defaults.object(forKey: "backgroundOpacity") as? Double ?? 0.85
         lookAheadCount = defaults.object(forKey: "lookAheadCount") as? Int ?? 4
         pauseAfter = defaults.object(forKey: "pauseAfter") as? Double ?? 1.2

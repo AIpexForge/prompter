@@ -11,10 +11,12 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(s.lookAheadCount, 4)
         XCTAssertEqual(s.followMode, .voice)
         XCTAssertTrue(s.saveFolderPath.hasSuffix("Movies/Prompter"))
-        s.fontSize = 48; s.followMode = .timed; s.cameraID = "cam-1"
+        XCTAssertEqual(s.backgroundColorHex, "#000000")
+        s.fontSize = 48; s.followMode = .timed; s.cameraID = "cam-1"; s.backgroundColorHex = "#112233"
         let s2 = AppSettings(defaults: d)
         XCTAssertEqual(s2.fontSize, 48)
         XCTAssertEqual(s2.followMode, .timed)
         XCTAssertEqual(s2.cameraID, "cam-1")
+        XCTAssertEqual(s2.backgroundColorHex, "#112233")
     }
 }
