@@ -20,4 +20,11 @@ final class ScriptDocumentTests: XCTestCase {
         let d = ScriptDocument(text: "# Title\n- **Bold** and [link](https://x.y) `code`")
         XCTAssertEqual(d.words.map(\.display), ["Title", "Bold", "and", "link", "code"])
     }
+    func testMarkdownKeepsSymbolsInsideWords() {
+        XCTAssertEqual(ScriptDocument(text: "snake_case").words.map(\.display), ["snake_case"])
+        XCTAssertEqual(ScriptDocument(text: "5*3").words.map(\.display), ["5*3"])
+        XCTAssertEqual(ScriptDocument(text: "#shorts").words.map(\.display), ["#shorts"])
+        XCTAssertEqual(ScriptDocument(text: "**bold**,").words.map(\.display), ["bold,"])
+        XCTAssertEqual(ScriptDocument(text: "_it_").words.map(\.display), ["it"])
+    }
 }

@@ -37,7 +37,8 @@ public struct ScriptDocument: Equatable, Sendable {
     public static func stripMarkdown(_ text: String) -> String {
         text.components(separatedBy: .newlines).map { line -> String in
             var l = line
-            while l.hasPrefix("#") { l.removeFirst() }
+            // heading marker only when followed by whitespace: "# Title" -> "Title", "#shorts" unchanged
+            if let r = l.range(of: "^#{1,6}\\s+", options: .regularExpression) { l.removeSubrange(r) }
             let trimmed = l.trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.hasPrefix("+ ") { l = String(trimmed.dropFirst(2)) }
             if trimmed.hasPrefix("> ") { l = String(trimmed.dropFirst(2)) }
@@ -47,7 +48,8 @@ public struct ScriptDocument: Equatable, Sendable {
                 let inner = l[open.upperBound..<mid.lowerBound]
                 l.replaceSubrange(open.lowerBound..<close.upperBound, with: inner)
             }
-            for marker in ["**", "__", "`", "*", "_"] { l = l.replacingOccurrences(of: marker, with: "") }
+            // emphasis/code markers, except runs sitting between two letters/digits ("snake_case", "5*3")
+            l = l.replacingOccurrences(of: "(?<![\\p{L}\\p{N}])[*_`]+|[*_`]+(?![\\p{L}\\p{N}])", with: "", options: .regularExpression)
             return l
         }.joined(separator: "\n")
     }
