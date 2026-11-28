@@ -42,7 +42,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let panel = PrompterPanel(rootView: PrompterView().environment(app))
         panel.orderFrontRegardless()
         self.panel = panel
-        app.isPointerOverPanel = { [weak panel] in panel.map { $0.frame.contains(NSEvent.mouseLocation) } ?? false }
+        // A few points of slack, so the edge of the panel is not read as "outside" while SwiftUI still says "inside".
+        app.isPointerOverPanel = { [weak panel] in
+            panel.map { $0.frame.insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation) } ?? false
+        }
         let taken = hotKeys.registerDefaults(record: { [app] in app.toggleRecording() },
                                              pause: { [app] in app.toggleManualPause() })
         if !taken.isEmpty {

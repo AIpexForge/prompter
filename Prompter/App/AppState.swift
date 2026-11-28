@@ -248,7 +248,7 @@ final class AppState {
         let makeVertical = settings.makeVerticalCopy
         let dest = FileNaming.verticalURL(for: url)
         let offset = settings.cropOffset
-        let mainsHz = mainsHz
+        let mainsHz = self.mainsHz
         Task { @MainActor in
             // The file says what was really recorded, whatever the camera reported: warn when it would show.
             let recorded = await TakeInspector.inspect(url)
