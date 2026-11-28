@@ -258,9 +258,12 @@ transcripts that include real misrecognitions. The app target is thin glue aroun
   - The **current word** is bold, in the highlight colour (default yellow `#FFD60A`), with an underline bar.
   - The **look-ahead** words (the next N, default 4) are full white with a subtle highlight background.
   - Everything after that is regular white at 85% opacity.
-- The current word's row is kept at the **reading line**, 30% down from the top of the panel, just below the camera,
-  with a 0.25 s ease-out animation each time the cursor moves to a new row. "Row" means a row as wrapped on screen,
-  not a paragraph, so a script pasted as one long paragraph scrolls too. While paused, nothing moves.
+- The current word's row is pinned to the **top of the script area** (changed 2026-11-28 on George's feedback: "the
+  top line is the line I need to read"; it was 30% down the panel before). The script area starts 18 pt below the
+  panel's top edge, under the grip strip, so the pinned row is not clipped. A 0.18 s ease-out animation runs each
+  time the cursor moves to a new row. "Row" means a row as wrapped on screen, not a paragraph, so a script pasted
+  as one long paragraph scrolls too. While paused the cursor does not move, and the row stays pinned. The maths
+  are `ReadingLine` in PrompterCore.
 - Font: SF Pro Rounded, size 18–72 pt (default 34), line spacing 1.25×.
 
 ### 7.6 Speech following (SpeechFollower + PrompterCore)
@@ -496,7 +499,7 @@ without touching the rest.
 | D7 | **SFSpeechRecognizer (on-device) only in v1**; SpeechAnalyzer (macOS 26) deferred behind a protocol | Use SpeechAnalyzer on 26 now | One path to build and test this weekend; works on macOS 15 and 26 |
 | D8 | **Hardened Runtime on, App Sandbox off, no network entitlement** | Sandboxed | Fewer file-access problems; still no network |
 | D9 | **XcodeGen `project.yml` + `make` targets** | Checked-in `.xcodeproj`; SwiftPM + bundle script | Reviewable plain-text project; proper `.app` with plist and entitlements |
-| D10 | **Look-ahead = 4 words; pause after 1.2 s silence; reading line 30% from the top; default font 34 pt; yellow highlight** | Other defaults | Matches Moody's feel; all adjustable in Settings |
+| D10 | **Look-ahead = 4 words; pause after 1.2 s silence; current row pinned to the top (was a reading line 30% from the top until 2026-11-28); default font 34 pt; yellow highlight** | Other defaults | Matches Moody's feel; all adjustable in Settings |
 | D11 | **Global hotkeys ⌃⌥⌘R (record) and ⌃⌥⌘P (pause) using Carbon (no Accessibility permission)**; no remapping in v1 | Remappable; other keys | No extra permission; few clashes |
 | D12 | **Default panel 520×160 pt centred under the notch at `.statusBar` level; hover pauses following** | Other size; no hover pause | Matches Moody's notch placement and its hover-to-pause |
 | D13 | **Build and test on George's MacBook (recommended)**; macOS Actions runner only as manual fallback with his budget OK | CI-first | Free; real hardware; the CI runner can't test the camera, mic or speech |

@@ -16,6 +16,8 @@ final class AppState {
     @ObservationIgnored private var engine: FollowEngine
     @ObservationIgnored private var ticker: Timer?
     @ObservationIgnored private var hoverPaused = false
+    /// Set by the app delegate: is the pointer over the prompter panel right now?
+    @ObservationIgnored var isPointerOverPanel: (@MainActor () -> Bool)?
     @ObservationIgnored private var stopAtEndScheduled = false
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
 
@@ -33,6 +35,9 @@ final class AppState {
     private(set) var sourceResolution: String?
     private(set) var isHoveringPanel = false
     private(set) var isManuallyPaused = false
+    /// Counts the times the prompter must pin the reading row again even if the current word did not change
+    /// (Restart Script at the first word, a nudge at either end, a mode switch after scrolling by hand).
+    private(set) var scrollRequest = 0
 
     init(settings: AppSettings = AppSettings()) {
         self.settings = settings
@@ -67,6 +72,9 @@ final class AppState {
         let ticker = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                // A hover whose end was never reported (the pointer left while another app was active) must not
+                // keep the prompter paused for the rest of the take.
+                if self.isHoveringPanel, let over = self.isPointerOverPanel, !over() { self.setHoveringPanel(false) }
                 self.engine.tick(at: Date().timeIntervalSinceReferenceDate)
                 self.publish()
                 let res = self.capture.chosenResolutionText; if res != self.sourceResolution { self.sourceResolution = res }
@@ -106,6 +114,7 @@ final class AppState {
         settings.followMode = mode
         engine.setMode(mode)
         restartSpeechIfNeeded()
+        scrollRequest += 1
         publish()
     }
 
@@ -143,8 +152,8 @@ final class AppState {
     }
     /// While a take plays back its audio reaches the mic, so following waits too.
     private func applyPause() { engine.setManualPause(isManuallyPaused || hoverPaused || previewURL != nil); publish() }
-    func nudge(words: Int) { engine.moveWords(by: words); publish() }
-    func resetScriptPosition() { engine.reset(); publish() }
+    func nudge(words: Int) { engine.moveWords(by: words); scrollRequest += 1; publish() }
+    func resetScriptPosition() { engine.reset(); scrollRequest += 1; publish() }
 
     private func publish() {
         let s = engine.state

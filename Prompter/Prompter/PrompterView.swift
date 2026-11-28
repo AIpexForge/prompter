@@ -1,8 +1,9 @@
 import PrompterCore
 import SwiftUI
 
-/// Renders the script one view per word, wrapped by `FlowLayout`, and keeps the current word at the reading line.
-/// Scrolling follows the current *word*, so a script pasted as one long paragraph still scrolls line by line.
+/// Renders the script one view per word, wrapped by `FlowLayout`, and keeps the row of the current word pinned to
+/// the top of the script area: the top line is the line to read. Scrolling follows the current *word*, so a script
+/// pasted as one long paragraph still scrolls row by row.
 struct PrompterView: View {
     @Environment(AppState.self) private var app
 
@@ -10,38 +11,50 @@ struct PrompterView: View {
         let s = app.settings
         let state = app.followState
         let doc = app.document
-        ZStack(alignment: .topTrailing) {
-            Color(hex: s.backgroundColorHex).opacity(s.backgroundOpacity)
-            ScrollViewReader { proxy in
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: s.fontSize * 0.5) {
-                        ForEach(lines(doc), id: \.index) { line in
-                            FlowLayout(spacing: s.fontSize * 0.28, lineSpacing: s.fontSize * 0.25) {
-                                ForEach(line.words, id: \.self) { w in
-                                    WordView(text: doc.words[w].display, style: style(w, state),
-                                             paused: state.isPaused, settings: s)
-                                        .id(WordAnchor(word: w))
+        GeometryReader { geo in
+            let viewport = ReadingLine.viewportHeight(panelHeight: Double(geo.size.height))
+            ZStack(alignment: .topTrailing) {
+                Color(hex: s.backgroundColorHex).opacity(s.backgroundOpacity)
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: s.fontSize * 0.5) {
+                            ForEach(lines(doc), id: \.index) { line in
+                                FlowLayout(spacing: s.fontSize * 0.28, lineSpacing: s.fontSize * 0.25) {
+                                    ForEach(line.words, id: \.self) { w in
+                                        WordView(text: doc.words[w].display, style: style(w, state),
+                                                 paused: state.isPaused, settings: s)
+                                            .id(WordAnchor(word: w))
+                                    }
                                 }
                             }
+                            if state.isFinished, !doc.words.isEmpty {
+                                Text("\u{2014} end \u{2014}")
+                                    .font(.system(size: s.fontSize * 0.6, design: .rounded))
+                                    .foregroundStyle(.white.opacity(0.5))
+                                    .frame(maxWidth: .infinity)
+                            }
+                            // Room below the script, so its last row can be pinned at the top as well. A row is
+                            // taller than the font size, so this is a little more than needed, never less.
+                            Color.clear.frame(height: CGFloat(ReadingLine.bottomPadding(viewportHeight: viewport,
+                                                                                         rowHeight: s.fontSize)))
                         }
-                        if state.isFinished, !doc.words.isEmpty {
-                            Text("\u{2014} end \u{2014}")
-                                .font(.system(size: s.fontSize * 0.6, design: .rounded))
-                                .foregroundStyle(.white.opacity(0.5))
-                                .frame(maxWidth: .infinity)
-                        }
-                        Color.clear.frame(height: 400)   // lets the last lines reach the reading line
+                        .padding(.horizontal, 20)
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 12)
+                    // The script area starts below the grip strip. No padding inside the content: the first row
+                    // then sits exactly where every later row is pinned.
+                    .padding(.top, CGFloat(ReadingLine.topInset))
+                    // Words on the same visual row share their top, so the script only moves when the row changes.
+                    // Hover or Space pauses the cursor, not the pinning: the position stays right while paused.
+                    .onChange(of: state.currentWord, initial: true) { _, _ in pin(proxy, animated: true) }
+                    .onChange(of: app.scrollRequest) { _, _ in pin(proxy, animated: true) }   // Restart, nudge, mode
+                    .onChange(of: state.isPaused) { _, _ in pin(proxy, animated: true) }      // back from a peek ahead
+                    .onChange(of: doc) { _, _ in repin(proxy) }
+                    .onChange(of: s.fontSize) { _, _ in repin(proxy) }
+                    .onChange(of: geo.size) { _, _ in repin(proxy) }
                 }
-                // Words on the same visual row share a y position, so this only moves when the row changes.
-                // While paused the cursor does not move, so nothing scrolls; a manual nudge still does.
-                .onChange(of: state.currentWord, initial: true) { _, word in scroll(proxy, to: word) }
-                .onChange(of: doc) { _, _ in scroll(proxy, to: state.currentWord) }
+                PanelGrip(visible: app.isHoveringPanel)   // drag to move; double-click snaps to the notch
+                PrompterToolbar().padding(.top, 12).opacity(app.isHoveringPanel ? 1 : 0)   // below the grip strip
             }
-            PanelGrip(visible: app.isHoveringPanel)   // drag to move; double-click snaps to the notch
-            PrompterToolbar().padding(.top, 12).opacity(app.isHoveringPanel ? 1 : 0)   // below the grip strip
         }
         .overlay(alignment: .topLeading) {
             if app.isRecording {
@@ -52,13 +65,25 @@ struct PrompterView: View {
         .onHover { app.setHoveringPanel($0) }
     }
 
-    /// Reading line: 30% down from the top of the panel (D10). A short ease-out keeps the row change snappy; a new
-    /// scroll while one is still running retargets it instead of queueing behind it.
-    private func scroll(_ proxy: ScrollViewProxy, to word: Int?) {
-        guard let word else { return }
-        withAnimation(.easeOut(duration: 0.18)) {
-            proxy.scrollTo(WordAnchor(word: word), anchor: UnitPoint(x: 0.5, y: 0.3))
+    /// Pins the row of the current word to the top of the script area (`ReadingLine`). A word's top is its row's
+    /// top, so `anchor: .top` on the word pins the row. A short ease-out keeps the row change snappy; a new scroll
+    /// while one is still running retargets it instead of queueing behind it.
+    private func pin(_ proxy: ScrollViewProxy, animated: Bool) {
+        guard let word = ReadingLine.pinnedWord(current: app.followState.currentWord,
+                                                wordCount: app.document.words.count) else { return }
+        if animated {
+            withAnimation(.easeOut(duration: ReadingLine.scrollDuration)) {
+                proxy.scrollTo(WordAnchor(word: word), anchor: .top)
+            }
+        } else {
+            proxy.scrollTo(WordAnchor(word: word), anchor: .top)
         }
+    }
+
+    /// The layout changed (new script, font size, panel size): pin at once, and again once the new layout is in.
+    private func repin(_ proxy: ScrollViewProxy) {
+        pin(proxy, animated: false)
+        Task { @MainActor in pin(proxy, animated: false) }
     }
 
     struct Line { let index: Int; let words: [Int] }

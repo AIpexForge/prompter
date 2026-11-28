@@ -17,6 +17,18 @@ Manual run on George's Mac, about 15 minutes. Build and install first: `make tes
 - [ ] Going back: mid-script, pause about a second, then restart the sentence from its first word: the highlight jumps
       back on the third restarted word. Press Cmd-0 and re-read at once: it follows from the top. Press ↑ and re-read
       that line: it follows. (With `PROMPTER_DUMP_TRANSCRIPT=1`, note whether the transcript restarts after pauses.)
+- [ ] Top line is the line to read (Voice): paste a script of 10 or more rows and read it. The row with the highlighted
+      word is always the top row of the panel, just below the grip strip and not cut off. When the highlight reaches a
+      new row, that row moves up to the top in about 0.2 s; rows already read are gone. The first row is at the top
+      before you start. The last row reaches the top too, with "— end —" under it.
+- [ ] The same in Timed mode: the text moves up one row at a time at the set pace, the current row on top.
+- [ ] Re-pin: scroll the text away with the trackpad, then press Cmd-0: the first row is back on top. Press ↓ and ↑:
+      the row with the highlight is on top each time. Change the font size and resize the panel: still on top.
+- [ ] Manual mode: the trackpad scrolls the text freely and it stays where you leave it; ↑ / ↓ move the highlight and
+      put its row on top.
+- [ ] Hover: with "Hovering over the prompter pauses it" on, the highlight stops while the pointer is over the panel
+      and the current row stays on top; move the pointer away and it follows again. Hover the panel, switch to another
+      app with Cmd-Tab, move the pointer away, then read: the prompter follows (it is not stuck paused).
 - [ ] A script pasted as one paragraph scrolls row by row while reading.
 - [ ] With the iPhone as the camera and the DJI receiver plugged in, a fresh install (`defaults delete com.aipexforge.prompter`) picks the DJI Mic 3 as the mic.
 - [ ] Panel: default under the notch; stays on top of a full-screen app; shows on another Space.
