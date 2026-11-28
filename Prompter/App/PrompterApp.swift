@@ -23,7 +23,7 @@ struct PrompterApp: App {
                 Button("Script Forward One Line (↓)") { delegate.app.nudge(words: 8) }
                 Button("Restart Script") { delegate.app.resetScriptPosition() }.keyboardShortcut("0")
                 Divider()
-                Button("Reset Prompter Position to Notch") { delegate.panel?.resetToNotch() }
+                Button("Snap Prompter to Notch") { delegate.panel?.resetToNotch() }
                 Button("Show Prompter") { delegate.panel?.orderFrontRegardless() }
             }
         }

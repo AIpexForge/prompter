@@ -40,10 +40,11 @@ struct PrompterView: View {
                 .onChange(of: state.currentWord, initial: true) { _, word in scroll(proxy, to: word) }
                 .onChange(of: doc) { _, _ in scroll(proxy, to: state.currentWord) }
             }
+            PanelGrip(visible: app.isHoveringPanel)   // drag to move; double-click snaps to the notch
             PrompterToolbar().opacity(app.isHoveringPanel ? 1 : 0)
         }
         .overlay(alignment: .topLeading) {
-            if app.isRecording { RecordingBadge(since: app.recordingStartedAt).padding(8) }
+            if app.isRecording { RecordingBadge(since: app.recordingStartedAt).padding(8).allowsHitTesting(false) }
         }
         .overlay(alignment: .bottom) { LevelBeam(monitor: app.level).frame(height: 3) }
         .onHover { app.setHoveringPanel($0) }
