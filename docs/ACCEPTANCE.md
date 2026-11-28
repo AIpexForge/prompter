@@ -6,9 +6,27 @@ Manual run on George's Mac, about 15 minutes. Build and install first: `make tes
 - [ ] Unplug the DJI receiver during preview: the picker updates and nothing crashes.
 - [ ] 30 s take on iPhone + DJI: the file plays in QuickTime, audio is from the DJI, and the `-vertical.mov` is 1080x1920.
 - [ ] Speech follow on the sample script: the highlight tracks, a pause stops scrolling, a re-take jumps back.
+- [ ] Tracking latency: read the sample script at a normal pace. The highlighted word stays within about one word of
+      your voice (no visible pile-up of two or more words), the very first word moves on its own, and a row change
+      scrolls quickly (about 0.2 s) without stutter. Watch for the same while the mic meter is moving.
+- [ ] Last sentence completes: read the sample script and pause for about a second before "Here is how it works."
+      The highlight walks through the last sentence and "— end —" appears. Repeat with a script whose last sentence
+      is short ("... on any Mac. Try it.") and with one ending in hashtags and an emoji ("Follow for more! #shorts
+      🚀"): both reach "— end —" after the last spoken word.
 - [ ] A script pasted as one paragraph scrolls row by row while reading.
 - [ ] With the iPhone as the camera and the DJI receiver plugged in, a fresh install (`defaults delete com.aipexforge.prompter`) picks the DJI Mic 3 as the mic.
-- [ ] Panel: default under the notch; move and resize persist after a relaunch; stays on top of a full-screen app; shows on another Space.
+- [ ] Panel: default under the notch; stays on top of a full-screen app; shows on another Space.
+- [ ] Free placement: hover the panel, drag the grip at its top edge. It moves anywhere, including up over the menu bar
+      and the notch, and onto a second display. Resize it. Quit and relaunch: it comes back at the same place and size
+      on the same display. Disconnect that display and relaunch: it comes back under the notch. Double-click the grip,
+      and Recording > Snap Prompter to Notch: both put it back under the notch.
+- [ ] Play Last Take: after Stop, the preview opens by itself and plays the vertical copy (the window is 9:16) once
+      it is written. Close it (Esc), then "Play Last Take" opens it again; the player controls play, pause and scrub; "Reveal in Finder"
+      selects the take and its vertical copy. With "Make 9:16 vertical copy" off, the original plays. With "Show
+      preview after recording" off, nothing opens by itself. Start the next take: the preview closes and the new
+      take records normally; the prompter did not follow the playback audio.
+- [ ] Smooth meter: talk normally. The green level bars (panel bottom edge and main window) rise quickly, fall
+      smoothly, show a small peak tick, and drop to empty in silence. A pause is still detected after the usual 1.2 s.
 - [ ] Hide check (informational only): a screenshot with Cmd-Shift-4 and a QuickTime screen recording. Record whether the panel shows up.
 - [ ] Global hotkeys work while another app is in front.
 - [ ] Export a real transcript fixture (see "Exporting a transcript fixture" in the README).

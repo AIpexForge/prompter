@@ -55,6 +55,20 @@ tccutil reset SpeechRecognition com.aipexforge.prompter
 | Space | Pause/resume following (when you're not typing in a text field) |
 | Up / Down | Script back / forward one line (when you're not typing in a text field) |
 
+## The prompter panel
+
+Hover the panel to show its toolbar and the grip at its top edge. Drag the grip to put the panel anywhere: over
+the menu bar and the notch, or on another display. It comes back at the same place and size on the same display
+after a relaunch, and under the notch if that display is gone. Double-click the grip, or choose Recording > Snap
+Prompter to Notch, to put it back under the notch.
+
+## Playing a take
+
+After you stop recording, a preview of the take opens and plays (the vertical copy once it is written, otherwise
+the original). "Play Last Take" opens it again; "Reveal in Finder" shows the files. Turn off "Show preview after
+recording" in Settings to stop it from opening by itself. Following waits while a take plays, so the prompter does
+not follow its own audio.
+
 ## Speech following
 
 Enable Dictation once (System Settings > Keyboard) so the on-device speech model is downloaded. After that,
