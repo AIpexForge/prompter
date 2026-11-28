@@ -214,6 +214,48 @@ final class FollowEngineTests: XCTestCase {
         e.ingest(transcript: "here is how", epoch: 0, at: 8.5)   // transcript restarted after a pause
         XCTAssertEqual(e.state.currentWord, 28)
     }
+    // Going back while the recognizer restarts its transcript in the same task (review finding).
+    let fullRead = "I built my own teleprompter in one weekend with Claude code it listens to me on device follows my voice "
+        + "and stops when I stop here is how it works"
+    func testRestartScriptThenReReadingInTheSameTaskFollows() {
+        var e = FollowEngine(script: fullScript)
+        e.ingest(transcript: fullRead, epoch: 0, at: 9)
+        XCTAssertTrue(e.state.isFinished)
+        e.reset()                                            // Restart Script (Cmd-0)
+        let words = fullRead.split(separator: " ").map(String.init)
+        for k in 1...6 {
+            e.ingest(transcript: words.prefix(k).joined(separator: " "), epoch: 0, at: 12 + Double(k) * 0.3)
+            XCTAssertEqual(e.cursor, k, "after re-reading \(k) words")
+        }
+    }
+    func testSpokenRetakeInARestartedTranscriptJumpsBackOnTheThirdWord() {
+        var e = FollowEngine(script: fullScript)
+        e.ingest(transcript: "I built my own teleprompter in one weekend with", epoch: 0, at: 3)
+        XCTAssertEqual(e.cursor, 9)
+        e.ingest(transcript: "i", epoch: 0, at: 5)          // pause, then the sentence again from the top
+        e.ingest(transcript: "i built", epoch: 0, at: 5.3)
+        XCTAssertEqual(e.cursor, 9)                          // two restarted words are not a re-take yet
+        e.ingest(transcript: "i built my", epoch: 0, at: 5.6)
+        XCTAssertEqual(e.cursor, 3)
+    }
+    func testNudgeBackThenReReadingARestartedTranscriptFollows() {
+        var e = FollowEngine(script: fullScript)
+        e.ingest(transcript: "I built my own teleprompter in one weekend with Claude code it listens to me", epoch: 0, at: 5)
+        XCTAssertEqual(e.cursor, 15)
+        e.moveWords(by: -10)
+        XCTAssertEqual(e.cursor, 5)                          // "in"
+        e.ingest(transcript: "in", epoch: 0, at: 7)
+        XCTAssertEqual(e.cursor, 6)
+        e.ingest(transcript: "in one weekend", epoch: 0, at: 7.5)
+        XCTAssertEqual(e.cursor, 8)
+    }
+    func testFirstWordRewriteWithAShortShrinkIsNotARetake() {
+        var e = FollowEngine(script: doc)
+        e.ingest(transcript: "today i want to show you how", epoch: 0, at: 2)
+        XCTAssertEqual(e.cursor, 7)
+        e.ingest(transcript: "to day i want to show", epoch: 0, at: 2.2)   // recognizer revision, not a restart
+        XCTAssertEqual(e.cursor, 7)
+    }
     func testWordsSpokenWhilePausedCatchUpOnResume() {
         var e = FollowEngine(script: doc)
         e.ingest(transcript: "today i want", epoch: 0, at: 1)

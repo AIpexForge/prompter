@@ -77,6 +77,14 @@ public struct FollowEngine: Sendable {
             discardedLead = []
         }
         guard tokens != epochTokens, !tokens.isEmpty else { return }
+        if Self.isRestart(tokens, after: epochTokens) {
+            // On-device recognition can start a new transcript after a pause while the same task runs on. Its tokens
+            // are new speech, as in a new epoch, so the usual rules apply (next word, re-take after three words), also
+            // after Restart Script or a nudge back. Context is what speech last moved the cursor with.
+            previousTail = heardTail
+            consumed = 0
+            discardedLead = []
+        }
         let grew = tokens.count > epochTokens.count || tokens.last != epochTokens.last
         epochTokens = tokens
         if grew { lastTokenTime = time; lastLoudTime = max(lastLoudTime, time) }
@@ -90,11 +98,10 @@ public struct FollowEngine: Sendable {
                 follow(r, tokens: tokens)
             }
         } else {
-            // Not past the mark: usually a shrunk or rewritten partial, which adds no evidence. But on-device
-            // recognition can also start a new transcript after a pause while the same task runs on. Read it as new
-            // speech after the words heard last: if that carries the cursor forward past the furthest point speech
-            // has reached, the transcript restarted, and its tokens are the new evidence (as in a new epoch).
-            // Rewrites of words already heard land at or before that point, so they still change nothing.
+            // Not past the mark: usually a shrunk or rewritten partial, which adds no evidence. A restarted transcript
+            // can still look like one (it began with the same words, e.g. "I ..."). Read it as new speech after the
+            // words heard last: if that carries the cursor forward past the furthest point speech has reached, it is
+            // new speech, and its tokens become the evidence. Rewrites of heard words land at or before that point.
             let hypothesis = Array((heardTail + tokens).suffix(window))
             if !rewritesDiscardedWords(tokens),
                let r = aligner.align(script: script.tokens, cursor: cursor, hypothesis: hypothesis, newTokens: tokens.count),
@@ -103,6 +110,16 @@ public struct FollowEngine: Sendable {
                 follow(r, tokens: tokens)
             }
         }
+    }
+
+    /// The recognizer started a new transcript instead of revising the previous one: the new one is much shorter
+    /// (a revision drops a word or two at the end), or none of its first three tokens is among the old one's first
+    /// three (a revision keeps the beginning, even when it splits or merges a word there).
+    static func isRestart(_ new: [String], after old: [String]) -> Bool {
+        guard !old.isEmpty, !new.isEmpty else { return false }
+        if new.count * 2 <= old.count && old.count - new.count >= 3 { return true }
+        let oldStart = old.prefix(3)
+        return !new.prefix(3).contains { token in oldStart.contains { TokenSimilarity.isMatch(token, $0) } }
     }
 
     /// True when `tokens` begins like the transcript discarded last (its first one or two tokens match).
@@ -178,6 +195,7 @@ public struct FollowEngine: Sendable {
     private mutating func discardHeardTokens() {
         consumed = max(consumed, epochTokens.count)
         previousTail = []
+        heardTail = []   // nor are they context for a restarted transcript
         if !epochTokens.isEmpty { discardedLead = Array(epochTokens.prefix(2)) }
     }
 
