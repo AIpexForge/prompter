@@ -1,6 +1,14 @@
 @preconcurrency import AVFoundation
 import Foundation
 
+/// Why a take could not start or was cut short.
+enum CaptureError: LocalizedError {
+    case noCamera
+    var errorDescription: String? {
+        switch self { case .noCamera: "No camera is connected to the recording session." }
+    }
+}
+
 /// Owns the single AVCaptureSession: camera + mic inputs, movie file output, and an audio tap for speech.
 /// All session work happens on `sessionQueue`; public state updates are delivered on the main actor.
 final class CaptureController: NSObject, @unchecked Sendable {
@@ -9,15 +17,43 @@ final class CaptureController: NSObject, @unchecked Sendable {
     private let audioQueue = DispatchQueue(label: "prompter.audio")
     private let movieOutput = AVCaptureMovieFileOutput()
     private let audioTap = AVCaptureAudioDataOutput()
-    private var videoInput: AVCaptureDeviceInput?
+    private let lock = NSLock()
+    private var _videoInput: AVCaptureDeviceInput?
     private var audioInput: AVCaptureDeviceInput?
+    private var _chosenDimensions: CMVideoDimensions?
+    private var _onAudioBuffer: (@Sendable (CMSampleBuffer) -> Void)?
+    private var _onRecordingFinished: (@Sendable (URL, Error?, Bool) -> Void)?
+    private var _onError: (@Sendable (String) -> Void)?
+
+    private var videoInput: AVCaptureDeviceInput? {
+        get { lock.withLock { _videoInput } }
+        set { lock.withLock { _videoInput = newValue } }
+    }
+
+    /// Dimensions of the format `selectBestFormat` chose at the last configure (nil if no camera).
+    /// Compare a recorded file against this to detect a format reset.
+    var chosenDimensions: CMVideoDimensions? { lock.withLock { _chosenDimensions } }
+
+    private func storeChosenDimensions(_ dims: CMVideoDimensions?) {
+        lock.withLock { _chosenDimensions = dims }
+    }
 
     /// Called on `audioQueue` for every mic buffer (speech recognition + level meter).
-    var onAudioBuffer: (@Sendable (CMSampleBuffer) -> Void)?
-    /// Called on the main queue when a recording finishes (url, error).
-    var onRecordingFinished: (@Sendable (URL, Error?) -> Void)?
+    var onAudioBuffer: (@Sendable (CMSampleBuffer) -> Void)? {
+        get { lock.withLock { _onAudioBuffer } }
+        set { lock.withLock { _onAudioBuffer = newValue } }
+    }
+    /// Called on the main queue when a recording finishes or fails to start: (url, error or nil, kept).
+    /// `kept` is true when the file at `url` is playable (even if `error` says the take was cut short).
+    var onRecordingFinished: (@Sendable (URL, Error?, Bool) -> Void)? {
+        get { lock.withLock { _onRecordingFinished } }
+        set { lock.withLock { _onRecordingFinished = newValue } }
+    }
     /// Called on the main queue when the session reports a runtime error or a device drops.
-    var onError: (@Sendable (String) -> Void)?
+    var onError: (@Sendable (String) -> Void)? {
+        get { lock.withLock { _onError } }
+        set { lock.withLock { _onError = newValue } }
+    }
 
     override init() {
         super.init()
@@ -28,6 +64,11 @@ final class CaptureController: NSObject, @unchecked Sendable {
         }
     }
 
+    private func report(_ message: String) {
+        let cb = onError
+        DispatchQueue.main.async { cb?(message) }
+    }
+
     /// Configures inputs/outputs for the chosen devices and starts the session.
     func configure(cameraID: String?, micID: String?) {
         sessionQueue.async { [self] in
@@ -35,25 +76,59 @@ final class CaptureController: NSObject, @unchecked Sendable {
             session.sessionPreset = .inputPriority
             if let v = videoInput { session.removeInput(v); videoInput = nil }
             if let a = audioInput { session.removeInput(a); audioInput = nil }
-            if let id = cameraID, let cam = AVCaptureDevice(uniqueID: id),
-               let input = try? AVCaptureDeviceInput(device: cam), session.canAddInput(input) {
-                session.addInput(input); videoInput = input
-                Self.selectBestFormat(cam)
+            storeChosenDimensions(nil)
+            if let id = cameraID {
+                if let cam = AVCaptureDevice(uniqueID: id) {
+                    do {
+                        let input = try AVCaptureDeviceInput(device: cam)
+                        if session.canAddInput(input) {
+                            session.addInput(input); videoInput = input
+                            let dims = Self.selectBestFormat(cam, onFailure: { m in self.report(m) })
+                            storeChosenDimensions(dims)
+                        } else {
+                            report("Can't add the camera to the session.")
+                        }
+                    } catch {
+                        report("Can't use the camera: \(error.localizedDescription)")
+                    }
+                } else {
+                    report("Camera not found. Pick another camera.")
+                }
             }
-            if let id = micID, let mic = AVCaptureDevice(uniqueID: id),
-               let input = try? AVCaptureDeviceInput(device: mic), session.canAddInput(input) {
-                session.addInput(input); audioInput = input
+            if let id = micID {
+                if let mic = AVCaptureDevice(uniqueID: id) {
+                    do {
+                        let input = try AVCaptureDeviceInput(device: mic)
+                        if session.canAddInput(input) {
+                            session.addInput(input); audioInput = input
+                        } else {
+                            report("Can't add the microphone to the session.")
+                        }
+                    } catch {
+                        report("Can't use the microphone: \(error.localizedDescription)")
+                    }
+                } else {
+                    report("Microphone not found. Pick another microphone.")
+                }
             }
-            if !session.outputs.contains(movieOutput), session.canAddOutput(movieOutput) {
-                session.addOutput(movieOutput)
+            if !session.outputs.contains(movieOutput) {
+                if session.canAddOutput(movieOutput) {
+                    session.addOutput(movieOutput)
+                } else {
+                    report("Can't set up recording output.")
+                }
             }
-            if !session.outputs.contains(audioTap), session.canAddOutput(audioTap) {
-                // 16 kHz mono float for the speech recognizer, independent of the movie's audio format.
-                audioTap.audioSettings = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000,
-                                          AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 32,
-                                          AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false]
-                audioTap.setSampleBufferDelegate(self, queue: audioQueue)
-                session.addOutput(audioTap)
+            if !session.outputs.contains(audioTap) {
+                if session.canAddOutput(audioTap) {
+                    // 16 kHz mono float for the speech recognizer, independent of the movie's audio format.
+                    audioTap.audioSettings = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000,
+                                              AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 32,
+                                              AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false]
+                    audioTap.setSampleBufferDelegate(self, queue: audioQueue)
+                    session.addOutput(audioTap)
+                } else {
+                    report("Can't set up the speech audio feed.")
+                }
             }
             if let conn = movieOutput.connection(with: .video) {
                 if movieOutput.availableVideoCodecTypes.contains(.hevc) {
@@ -67,7 +142,9 @@ final class CaptureController: NSObject, @unchecked Sendable {
     }
 
     /// Highest resolution format at <= 30 fps (prefers 4K), locked to 30 fps.
-    static func selectBestFormat(_ device: AVCaptureDevice) {
+    /// Returns the chosen dimensions, or nil if there was no candidate or the device could not be locked.
+    @discardableResult
+    static func selectBestFormat(_ device: AVCaptureDevice, onFailure: (String) -> Void = { _ in }) -> CMVideoDimensions? {
         let candidates = device.formats.filter { f in
             f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 30 && $0.minFrameRate <= 30 }
         }
@@ -75,14 +152,18 @@ final class CaptureController: NSObject, @unchecked Sendable {
             let da = CMVideoFormatDescriptionGetDimensions(a.formatDescription)
             let db = CMVideoFormatDescriptionGetDimensions(b.formatDescription)
             return Int(da.width) * Int(da.height) < Int(db.width) * Int(db.height)
-        }) else { return }
+        }) else { return nil }
         do {
             try device.lockForConfiguration()
             device.activeFormat = best
             device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: 30)
             device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: 30)
             device.unlockForConfiguration()
-        } catch {}
+        } catch {
+            onFailure("Can't set the camera format: \(error.localizedDescription)")
+            return nil
+        }
+        return CMVideoFormatDescriptionGetDimensions(best.formatDescription)
     }
 
     var isRecording: Bool { movieOutput.isRecording }
@@ -90,6 +171,11 @@ final class CaptureController: NSObject, @unchecked Sendable {
     func startRecording(to url: URL) {
         sessionQueue.async { [self] in
             guard !movieOutput.isRecording else { return }
+            guard let conn = movieOutput.connection(with: .video), conn.isActive, conn.isEnabled else {
+                let cb = onRecordingFinished
+                DispatchQueue.main.async { cb?(url, CaptureError.noCamera, false) }
+                return
+            }
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             movieOutput.startRecording(to: url, recordingDelegate: self)
         }
@@ -106,10 +192,11 @@ final class CaptureController: NSObject, @unchecked Sendable {
 extension CaptureController: AVCaptureFileOutputRecordingDelegate {
     func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL,
                     from connections: [AVCaptureConnection], error: Error?) {
-        // AVFoundation reports success-with-error when the file is still playable (e.g. device dropped).
+        // AVFoundation reports an error with AVErrorRecordingSuccessfullyFinishedKey == true when the file is
+        // still playable (disk full, device lost, max size). Always pass the error through; `playable` says kept.
         let playable = (error as NSError?)?.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool ?? (error == nil)
         let cb = onRecordingFinished
-        DispatchQueue.main.async { cb?(outputFileURL, playable ? nil : error) }
+        DispatchQueue.main.async { cb?(outputFileURL, error, playable) }
     }
 }
 
