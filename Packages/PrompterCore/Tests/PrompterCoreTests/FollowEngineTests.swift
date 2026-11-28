@@ -183,6 +183,37 @@ final class FollowEngineTests: XCTestCase {
         e.ingest(transcript: "um", epoch: 0, at: 6)
         XCTAssertEqual(e.cursor, 7)    // a restarted transcript that matches nothing moves nothing
     }
+    func testRewriteOfWordsHeardInManualModeIsNotARestart() {
+        var e = FollowEngine(script: doc, mode: .manual)
+        e.ingest(transcript: "today i want to show you how i built", epoch: 0, at: 1)
+        e.setMode(.voice)
+        e.ingest(transcript: "today i want to show you how i build", epoch: 0, at: 2)   // same length, rewritten
+        XCTAssertEqual(e.cursor, 0)
+        e.ingest(transcript: "today i want to show you", epoch: 0, at: 2.2)            // shrunk
+        XCTAssertEqual(e.cursor, 0)
+    }
+    func testDiscardedSpeechNeverCountsLater() {
+        // While a take plays back its audio reaches the mic: following is paused and, when the player closes,
+        // what was heard meanwhile is thrown away, so the recorded words never move the cursor.
+        var e = FollowEngine(script: doc)
+        e.ingest(transcript: "today i want", epoch: 0, at: 1)
+        e.setManualPause(true)
+        e.ingest(transcript: "today i want to show you how i built", epoch: 0, at: 4)
+        e.discardHeardSpeech()
+        e.setManualPause(false)
+        e.ingest(transcript: "today i want to show you how i build", epoch: 0, at: 6)  // late rewrite of playback
+        XCTAssertEqual(e.cursor, 3)
+    }
+    func testRealRestartAfterANudgeIsStillFollowed() {
+        var e = FollowEngine(script: fullScript)
+        e.ingest(transcript: "I built my own teleprompter in one weekend with Claude code it listens to me on device "
+                 + "follows my voice and stops when I stop", epoch: 0, at: 7)
+        e.moveWords(by: -1)
+        e.moveWords(by: 1)                                   // back and forth: cursor on "Here" again, words discarded
+        XCTAssertEqual(e.state.currentWord, 25)
+        e.ingest(transcript: "here is how", epoch: 0, at: 8.5)   // transcript restarted after a pause
+        XCTAssertEqual(e.state.currentWord, 28)
+    }
     func testWordsSpokenWhilePausedCatchUpOnResume() {
         var e = FollowEngine(script: doc)
         e.ingest(transcript: "today i want", epoch: 0, at: 1)

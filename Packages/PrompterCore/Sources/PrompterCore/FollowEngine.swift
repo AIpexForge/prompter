@@ -44,6 +44,9 @@ public struct FollowEngine: Sendable {
     /// rewrite of words already heard can never undo a nudge.
     private var heardCursor = 0
     private var heardTail: [String] = []
+    /// First tokens of a transcript whose words were discarded (manual move, mode switch). Those words never moved
+    /// the cursor, so they can land past `heardCursor`; a transcript starting the same way is their rewrite.
+    private var discardedLead: [String] = []
     private var lastTokenTime = -Double.infinity
     private var lastLoudTime = -Double.infinity
     private var lastLevelTime = -Double.infinity
@@ -71,6 +74,7 @@ public struct FollowEngine: Sendable {
             self.epoch = epoch
             epochTokens = []
             consumed = 0
+            discardedLead = []
         }
         guard tokens != epochTokens, !tokens.isEmpty else { return }
         let grew = tokens.count > epochTokens.count || tokens.last != epochTokens.last
@@ -92,12 +96,20 @@ public struct FollowEngine: Sendable {
             // has reached, the transcript restarted, and its tokens are the new evidence (as in a new epoch).
             // Rewrites of words already heard land at or before that point, so they still change nothing.
             let hypothesis = Array((heardTail + tokens).suffix(window))
-            if let r = aligner.align(script: script.tokens, cursor: cursor, hypothesis: hypothesis, newTokens: tokens.count),
+            if !rewritesDiscardedWords(tokens),
+               let r = aligner.align(script: script.tokens, cursor: cursor, hypothesis: hypothesis, newTokens: tokens.count),
                r.cursor > max(cursor, heardCursor) {
                 previousTail = heardTail
                 follow(r, tokens: tokens)
             }
         }
+    }
+
+    /// True when `tokens` begins like the transcript discarded last (its first one or two tokens match).
+    private func rewritesDiscardedWords(_ tokens: [String]) -> Bool {
+        let k = min(discardedLead.count, tokens.count)
+        guard k > 0 else { return false }
+        return (0..<k).allSatisfy { TokenSimilarity.isMatch(tokens[$0], discardedLead[$0]) }
     }
 
     private mutating func follow(_ r: Aligner.Result, tokens: [String]) {
@@ -128,6 +140,9 @@ public struct FollowEngine: Sendable {
     }
 
     public mutating func setManualPause(_ paused: Bool) { manualPause = paused }
+
+    /// Words heard so far stop counting as evidence (e.g. a take was played back and the mic heard it).
+    public mutating func discardHeardSpeech() { discardHeardTokens() }
 
     /// Switching modes discards the words already heard, so speech from a non-voice period is never evidence.
     public mutating func setMode(_ newMode: FollowMode) {
@@ -163,6 +178,7 @@ public struct FollowEngine: Sendable {
     private mutating func discardHeardTokens() {
         consumed = max(consumed, epochTokens.count)
         previousTail = []
+        if !epochTokens.isEmpty { discardedLead = Array(epochTokens.prefix(2)) }
     }
 
     // MARK: Derived state
