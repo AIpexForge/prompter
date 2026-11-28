@@ -24,6 +24,9 @@ public struct FollowEngine: Sendable {
         public var pauseAfter = 1.2
         public var silenceThresholdDBFS = -45.0
         public var wordsPerMinute = 150.0
+        /// A transcript can only count as restarted when nothing new was recognized for this long before it: the
+        /// recognizer starts over after a pause, while its revisions arrive within a few tenths of a second.
+        public var restartGap = 0.8
         public var aligner = Aligner.Config()
         public init() {}
     }
@@ -40,10 +43,9 @@ public struct FollowEngine: Sendable {
     /// Leading tokens of the current epoch already used as evidence (a high-water mark; rewrites never lower it).
     private var consumed = 0
     private var previousTail: [String] = []
-    /// Where speech last moved the cursor, and the words heard up to there. Manual moves change neither, so a
-    /// rewrite of words already heard can never undo a nudge.
+    /// Where speech last moved the cursor. Manual moves do not change it, so a rewrite of words already heard can
+    /// never undo a nudge.
     private var heardCursor = 0
-    private var heardTail: [String] = []
     /// First tokens of a transcript whose words were discarded (manual move, mode switch). Those words never moved
     /// the cursor, so they can land past `heardCursor`; a transcript starting the same way is their rewrite.
     private var discardedLead: [String] = []
@@ -77,11 +79,12 @@ public struct FollowEngine: Sendable {
             discardedLead = []
         }
         guard tokens != epochTokens, !tokens.isEmpty else { return }
-        if Self.isRestart(tokens, after: epochTokens) {
+        if time - lastTokenTime >= config.restartGap, Self.isRestart(tokens, after: epochTokens) {
             // On-device recognition can start a new transcript after a pause while the same task runs on. Its tokens
             // are new speech, as in a new epoch, so the usual rules apply (next word, re-take after three words), also
-            // after Restart Script or a nudge back. Context is what speech last moved the cursor with.
-            previousTail = heardTail
+            // after Restart Script or a nudge back. No context from before the pause: with it, a re-take's first word
+            // could match a copy of that word a few words ahead and jump there.
+            previousTail = []
             consumed = 0
             discardedLead = []
         }
@@ -102,11 +105,12 @@ public struct FollowEngine: Sendable {
             // can still look like one (it began with the same words, e.g. "I ..."). Read it as new speech after the
             // words heard last: if that carries the cursor forward past the furthest point speech has reached, it is
             // new speech, and its tokens become the evidence. Rewrites of heard words land at or before that point.
-            let hypothesis = Array((heardTail + tokens).suffix(window))
+            // Its own words only: older context could pull a single matching word ahead.
+            let hypothesis = Array(tokens.suffix(window))
             if !rewritesDiscardedWords(tokens),
                let r = aligner.align(script: script.tokens, cursor: cursor, hypothesis: hypothesis, newTokens: tokens.count),
                r.cursor > max(cursor, heardCursor) {
-                previousTail = heardTail
+                previousTail = []
                 follow(r, tokens: tokens)
             }
         }
@@ -133,7 +137,6 @@ public struct FollowEngine: Sendable {
         cursor = r.cursor
         consumed = tokens.count - r.unusedTail
         heardCursor = r.cursor
-        heardTail = Array((previousTail + tokens).suffix(config.aligner.hypothesisWindow))
     }
 
     /// Current input level in dBFS (e.g. RMS of the latest buffer).
@@ -195,7 +198,6 @@ public struct FollowEngine: Sendable {
     private mutating func discardHeardTokens() {
         consumed = max(consumed, epochTokens.count)
         previousTail = []
-        heardTail = []   // nor are they context for a restarted transcript
         if !epochTokens.isEmpty { discardedLead = Array(epochTokens.prefix(2)) }
     }
 

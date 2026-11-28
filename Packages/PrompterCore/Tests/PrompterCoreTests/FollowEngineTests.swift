@@ -256,6 +256,31 @@ final class FollowEngineTests: XCTestCase {
         e.ingest(transcript: "to day i want to show", epoch: 0, at: 2.2)   // recognizer revision, not a restart
         XCTAssertEqual(e.cursor, 7)
     }
+    // Re-review findings: a restart comes after a pause, and carries no context.
+    func testFastRevisionThatHalvesTheTranscriptIsNotARestart() {
+        var e = FollowEngine(script: doc)
+        e.ingest(transcript: "today i want to show you how i built a", epoch: 0, at: 1.0)
+        XCTAssertEqual(e.cursor, 10)
+        e.ingest(transcript: "today i want to show", epoch: 0, at: 1.1)      // 0.1 s later: a revision
+        XCTAssertEqual(e.cursor, 10)
+        var r = FollowEngine(script: doc)
+        r.ingest(transcript: "today i want to show you how i", epoch: 0, at: 1)
+        r.reset()
+        r.ingest(transcript: "today i want to", epoch: 0, at: 1.1)            // revision right after Cmd-0
+        XCTAssertEqual(r.cursor, 0)
+    }
+    func testRetakeAfterAPauseNeverJumpsAhead() {
+        var e = FollowEngine(script: fullScript)
+        e.ingest(transcript: "I built my own teleprompter in one weekend with Claude code", epoch: 0, at: 3)
+        e.ingest(transcript: "it listens to me on device follows my voice", epoch: 1, at: 5)
+        XCTAssertEqual(e.cursor, 20)
+        e.ingest(transcript: "it", epoch: 1, at: 7)          // pause, then the sentence again: "it" also occurs ahead
+        XCTAssertEqual(e.cursor, 20)
+        e.ingest(transcript: "it listens", epoch: 1, at: 7.3)
+        XCTAssertEqual(e.cursor, 20)
+        e.ingest(transcript: "it listens to", epoch: 1, at: 7.6)
+        XCTAssertEqual(e.cursor, 14)                          // third restarted word: back to "me"
+    }
     func testWordsSpokenWhilePausedCatchUpOnResume() {
         var e = FollowEngine(script: doc)
         e.ingest(transcript: "today i want", epoch: 0, at: 1)
