@@ -1,0 +1,179 @@
+import XCTest
+@testable import PrompterCore
+
+final class FollowEngineTests: XCTestCase {
+    let doc = ScriptDocument(text: "Today I want to show you how I built a free teleprompter for my Mac.")
+
+    func testPartialsAdvanceAndHighlight() {
+        var e = FollowEngine(script: doc)
+        e.ingest(transcript: "today i", epoch: 0, at: 0.5)
+        e.ingest(transcript: "today i want to", epoch: 0, at: 1.0)
+        XCTAssertEqual(e.state.cursor, 4)
+        XCTAssertEqual(e.state.currentWord, 4)          // "show"
+        XCTAssertEqual(e.state.lookAhead, [5, 6, 7, 8]) // you how I built
+        XCTAssertFalse(e.state.isPaused)
+    }
+    func testEpochRotationKeepsCursorAndContext() {
+        var e = FollowEngine(script: doc)
+        e.ingest(transcript: "today i want to show you", epoch: 0, at: 1)
+        XCTAssertEqual(e.cursor, 6)
+        // New task starts; first partial has only one token, previous tail provides context
+        e.ingest(transcript: "how", epoch: 1, at: 1.5)
+        e.ingest(transcript: "how i built", epoch: 1, at: 2)
+        XCTAssertEqual(e.cursor, 9)
+    }
+    func testRewrittenPartialDoesNotMoveBackward() {
+        var e = FollowEngine(script: doc)
+        e.ingest(transcript: "today i want to show you how", epoch: 0, at: 1)
+        let c = e.cursor
+        e.ingest(transcript: "today I want to so you", epoch: 0, at: 1.2) // recognizer rewrites
+        XCTAssertEqual(e.cursor, c)
+    }
+    func testPauseAfterSilence() {
+        var e = FollowEngine(script: doc)
+        e.ingest(transcript: "today i want", epoch: 0, at: 1.0)
+        e.audioLevel(dbfs: -20, at: 1.0)
+        e.audioLevel(dbfs: -60, at: 1.5)
+        e.tick(at: 2.0)
+        XCTAssertFalse(e.state.isPaused)
+        e.tick(at: 2.3)
+        XCTAssertTrue(e.state.isPaused)
+        e.ingest(transcript: "today i want to show", epoch: 0, at: 2.5)
+        XCTAssertFalse(e.state.isPaused)
+    }
+    func testManualPauseBlocksAdvance() {
+        var e = FollowEngine(script: doc)
+        e.setManualPause(true)
+        e.ingest(transcript: "today i want to", epoch: 0, at: 1)
+        XCTAssertEqual(e.cursor, 0)
+        XCTAssertTrue(e.state.isPaused)
+    }
+    func testTimedMode() {
+        var c = FollowEngine.Config(); c.wordsPerMinute = 120
+        var e = FollowEngine(script: doc, mode: .timed, config: c)
+        e.audioLevel(dbfs: -20, at: 0)
+        e.tick(at: 0)
+        e.audioLevel(dbfs: -20, at: 1)
+        e.tick(at: 1.0) // 2 words
+        XCTAssertEqual(e.state.currentWord, 2)
+    }
+    func testMoveWordsAndFinish() {
+        var e = FollowEngine(script: doc, mode: .manual)
+        e.moveWords(by: 3)
+        XCTAssertEqual(e.state.currentWord, 3)
+        e.moveWords(by: -10)
+        XCTAssertEqual(e.state.currentWord, 0)
+        e.moveWords(by: 100)
+        XCTAssertTrue(e.state.isFinished)
+        XCTAssertNil(e.state.currentWord)
+    }
+    func testSkipsPunctuationOnlyWordsInLookAhead() {
+        let d = ScriptDocument(text: "One — two three four five")
+        let e = FollowEngine(script: d)
+        XCTAssertEqual(e.state.currentWord, 0)
+        XCTAssertEqual(e.state.lookAhead, [2, 3, 4, 5])
+    }
+    func testLateResultFromFinishedEpochIsIgnored() {
+        var e = FollowEngine(script: doc)
+        e.ingest(transcript: "today i want to show you how", epoch: 1, at: 1)
+        e.ingest(transcript: "i built a free", epoch: 2, at: 2)
+        XCTAssertEqual(e.cursor, 11)
+        // The finished task of epoch 1 delivers its final result after epoch 2 has started.
+        e.ingest(transcript: "today i want to show you how", epoch: 1, at: 2.1)
+        XCTAssertEqual(e.cursor, 11)
+        e.ingest(transcript: "i built a free teleprompter", epoch: 2, at: 2.4)
+        XCTAssertEqual(e.cursor, 12)
+    }
+    func testShrinkingPartialDoesNotMoveBackward() {
+        var e = FollowEngine(script: doc)
+        e.ingest(transcript: "today i want to show you how", epoch: 0, at: 1)
+        XCTAssertEqual(e.cursor, 7)
+        e.ingest(transcript: "today i want to show you", epoch: 0, at: 1.2)
+        XCTAssertEqual(e.cursor, 7)
+        e.ingest(transcript: "today i want to show", epoch: 0, at: 1.3)
+        XCTAssertEqual(e.cursor, 7)
+        e.ingest(transcript: "today i want to show you how i built", epoch: 0, at: 1.8)
+        XCTAssertEqual(e.cursor, 9)
+    }
+    func testRetakeInsideOneEpochJumpsBackAfterThreeNewWords() {
+        var e = FollowEngine(script: doc)
+        e.ingest(transcript: "today i want to show you how i built a free", epoch: 0, at: 3)
+        XCTAssertEqual(e.cursor, 11)
+        e.ingest(transcript: "today i want to show you how i built a free i want", epoch: 0, at: 4)
+        XCTAssertEqual(e.cursor, 11)   // two restarted words are not enough
+        e.ingest(transcript: "today i want to show you how i built a free i want to", epoch: 0, at: 4.3)
+        XCTAssertEqual(e.cursor, 4)    // "I want to" restarted: back to "show"
+    }
+    func testResetSticksUntilNewSpeech() {
+        var e = FollowEngine(script: doc)
+        let read = "today i want to show you how i built a free teleprompter for my"
+        e.ingest(transcript: read, epoch: 0, at: 5)
+        XCTAssertEqual(e.cursor, 14)
+        e.reset()
+        XCTAssertEqual(e.cursor, 0)
+        e.ingest(transcript: read + " max", epoch: 0, at: 5.2)   // tail rewrite of words already heard
+        XCTAssertEqual(e.cursor, 0)
+        e.ingest(transcript: read + " max today i want", epoch: 0, at: 7)
+        XCTAssertEqual(e.cursor, 3)
+    }
+    func testNudgeSticksUntilNewSpeech() {
+        var e = FollowEngine(script: doc)
+        e.ingest(transcript: "today i want to show you how i built a free teleprompter", epoch: 0, at: 5)
+        XCTAssertEqual(e.cursor, 12)
+        e.moveWords(by: -5)
+        XCTAssertEqual(e.cursor, 7)
+        e.ingest(transcript: "today i want to show you how i built a free teleprompters", epoch: 0, at: 5.2)
+        XCTAssertEqual(e.cursor, 7)    // a rewrite of old words does not undo the nudge
+        e.ingest(transcript: "today i want to show you how i built a free teleprompters for my", epoch: 0, at: 6)
+        XCTAssertEqual(e.cursor, 14)   // new speech wins
+    }
+    func testWordsSpokenWhilePausedCatchUpOnResume() {
+        var e = FollowEngine(script: doc)
+        e.ingest(transcript: "today i want", epoch: 0, at: 1)
+        e.setManualPause(true)
+        e.ingest(transcript: "today i want to show you", epoch: 0, at: 2)
+        XCTAssertEqual(e.cursor, 3)
+        e.setManualPause(false)
+        e.ingest(transcript: "today i want to show you how", epoch: 0, at: 2.5)
+        XCTAssertEqual(e.cursor, 7)
+    }
+    func testReadingToTheEndFinishes() {
+        var e = FollowEngine(script: doc)
+        e.ingest(transcript: "a free teleprompter for my mac", epoch: 0, at: 1)
+        XCTAssertTrue(e.state.isFinished)
+        XCTAssertNil(e.state.currentWord)
+        XCTAssertEqual(e.state.lookAhead, [])
+        e.ingest(transcript: "a free teleprompter for my mac thanks for watching", epoch: 0, at: 2)
+        XCTAssertTrue(e.state.isFinished)   // talking past the end changes nothing
+    }
+    func testTimedModeRunsWithoutMicLevels() {
+        var c = FollowEngine.Config(); c.wordsPerMinute = 120
+        var e = FollowEngine(script: doc, mode: .timed, config: c)
+        e.tick(at: 0)
+        e.tick(at: 2.0)   // no audioLevel calls at all: mic missing or denied
+        XCTAssertEqual(e.state.currentWord, 4)
+        XCTAssertFalse(e.state.isPaused)
+    }
+    func testTimedModePausesOnQuietMic() {
+        var c = FollowEngine.Config(); c.wordsPerMinute = 120
+        var e = FollowEngine(script: doc, mode: .timed, config: c)
+        e.audioLevel(dbfs: -20, at: 0); e.tick(at: 0)
+        e.audioLevel(dbfs: -20, at: 1); e.tick(at: 1)
+        XCTAssertEqual(e.state.currentWord, 2)
+        for t in stride(from: 1.1, through: 3.0, by: 0.1) { e.audioLevel(dbfs: -70, at: t); e.tick(at: t) }
+        XCTAssertTrue(e.state.isPaused)
+        XCTAssertEqual(e.state.currentWord, 4)   // ran for pauseAfter (1.2 s) more, then held
+        e.audioLevel(dbfs: -20, at: 3.1); e.tick(at: 3.1)
+        XCTAssertFalse(e.state.isPaused)
+    }
+    func testEmptyAndPunctuationOnlyScriptsAreSafe() {
+        var e = FollowEngine(script: ScriptDocument(text: ""))
+        e.ingest(transcript: "hello there", epoch: 0, at: 1)
+        e.tick(at: 2); e.moveWords(by: 3); e.moveWords(by: -3)
+        XCTAssertNil(e.state.currentWord)
+        XCTAssertTrue(e.state.isFinished)
+        var p = FollowEngine(script: ScriptDocument(text: "\u{2014} ... \u{2014}"), mode: .timed)
+        p.tick(at: 0); p.tick(at: 3)
+        XCTAssertNil(p.state.currentWord)
+    }
+}
