@@ -93,7 +93,9 @@ final class AppState {
 
     func setScript(_ text: String) {
         settings.scriptText = text
-        document = ScriptDocument(text: text)
+        let doc = ScriptDocument(text: text)
+        guard doc != document else { return }   // same words and lines (e.g. a typo undone): keep the place
+        document = doc
         engine = FollowEngine(script: document, mode: settings.followMode, config: settings.followConfig)
         engine.setManualPause(isManuallyPaused || hoverPaused || previewURL != nil)
         restartSpeechIfNeeded()
@@ -257,7 +259,7 @@ final class AppState {
 
     /// Plays the last take in the app: its vertical copy once that is finished, else the original.
     func playLastTake() {
-        guard let take = lastSavedURL else { return }
+        guard let take = lastSavedURL, !isRecording, countdown == nil else { return }   // never play into a take
         previewURL = TakePreview.fileToPlay(take: take, finishedVertical: lastVerticalURL)
         applyPause()
     }
@@ -269,7 +271,6 @@ final class AppState {
         applyPause()
     }
 
-    /// Shows the last take (and its vertical copy) in Finder.
     /// Loads a .txt / .md script: UTF-8, else the encoding the file declares or Foundation detects. Says why if not.
     func importScript(from url: URL) {
         do {
@@ -289,6 +290,7 @@ final class AppState {
     /// Shows a message in the main window's banner.
     func report(_ message: String) { banner = message }
 
+    /// Shows the last take (and its vertical copy) in Finder.
     func revealLastTake() {
         guard let take = lastSavedURL else { return }
         NSWorkspace.shared.activateFileViewerSelecting([take] + (lastVerticalURL.map { [$0] } ?? []))

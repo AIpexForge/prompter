@@ -38,6 +38,7 @@ struct MainView: View {
                         Button { app.playLastTake() } label: { Label("Play Last Take", systemImage: "play.circle") }
                             .buttonStyle(.bordered).controlSize(.large)
                             .help("Play the last recording (vertical copy if available)")
+                            .disabled(app.isRecording || app.countdown != nil)   // its sound would be recorded
                         Button("Reveal in Finder") { app.revealLastTake() }
                             .help("Show the last take in Finder")
                     }

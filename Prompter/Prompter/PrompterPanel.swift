@@ -6,6 +6,9 @@ import SwiftUI
 /// It can be placed anywhere on any display (over the menu bar and notch too) and comes back where it was left.
 final class PrompterPanel: NSPanel {
     private static let frameKey = "prompterPanelFrame"
+    /// The notch frame the panel was moved to because its display went away. It is not saved, so George's own
+    /// place comes back when that display does.
+    private var parkedFrame: CGRect?
 
     init<Content: View>(rootView: Content) {
         super.init(contentRect: CGRect(origin: .zero, size: NotchGeometry.defaultSize),
@@ -38,7 +41,7 @@ final class PrompterPanel: NSPanel {
         // constrainFrameRect no longer pulls the panel back: if its display goes away, put it under the notch.
         _ = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                    object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.rescueIfOffScreen() }
+            MainActor.assumeIsolated { self?.screensChanged() }
         }
     }
 
@@ -50,12 +53,18 @@ final class PrompterPanel: NSPanel {
 
     /// "Snap to Notch": the default frame, centred under the notch of the built-in display.
     func resetToNotch() {
-        guard let screen = Self.builtInScreen() else { return }
+        guard let notch = Self.notchFrame() else { return }
+        parkedFrame = nil   // George asked for it: this is his new place
+        setFrame(notch, display: true)
+    }
+
+    private static func notchFrame() -> CGRect? {
+        guard let screen = builtInScreen() else { return nil }
         let metrics = ScreenMetrics(frame: screen.frame, safeAreaTop: screen.safeAreaInsets.top,
                                     auxiliaryTopLeft: screen.auxiliaryTopLeftArea,
                                     auxiliaryTopRight: screen.auxiliaryTopRightArea,
                                     menuBarHeight: NSStatusBar.system.thickness)
-        setFrame(NotchGeometry.defaultPanelFrame(on: metrics), display: true)
+        return NotchGeometry.defaultPanelFrame(on: metrics)
     }
 
     static func builtInScreen() -> NSScreen? {
@@ -66,20 +75,40 @@ final class PrompterPanel: NSPanel {
 
     /// The last frame, on the display it was on; the notch default when there is none or that display is gone.
     private func restoreFrame() {
-        if let data = UserDefaults.standard.data(forKey: Self.frameKey),
-           let saved = try? JSONDecoder().decode(SavedPanelFrame.self, from: data),
-           let frame = PanelPlacement.restore(saved, displays: Self.displays()) {
+        if let saved = Self.savedFrame(), let frame = PanelPlacement.restore(saved, displays: Self.displays()) {
             setFrame(frame, display: true)
         } else {
             resetToNotch()
         }
     }
 
-    private func rescueIfOffScreen() {
-        if PanelPlacement.save(frame, displays: Self.displays()) == nil { resetToNotch() }
+    /// Displays came, went or were rearranged. When the panel is on no display, or parked and its display is back:
+    /// return to the saved place if that display is there, else park under the notch, keeping the saved place.
+    private func screensChanged() {
+        let displays = Self.displays()
+        let onScreen = PanelPlacement.save(frame, displays: displays) != nil
+        guard parkedFrame != nil || !onScreen else { return }
+        if let saved = Self.savedFrame(), let back = PanelPlacement.restore(saved, displays: displays) {
+            parkedFrame = nil
+            setFrame(back, display: true)
+        } else if !onScreen, let notch = Self.notchFrame() {
+            parkedFrame = notch
+            setFrame(notch, display: true)
+        }
+    }
+
+    private static func savedFrame() -> SavedPanelFrame? {
+        guard let data = UserDefaults.standard.data(forKey: frameKey) else { return nil }
+        return try? JSONDecoder().decode(SavedPanelFrame.self, from: data)
     }
 
     private func saveFrame() {
+        if let parked = parkedFrame {
+            let stillParked = abs(frame.minX - parked.minX) < 1 && abs(frame.minY - parked.minY) < 1
+                && abs(frame.width - parked.width) < 1 && abs(frame.height - parked.height) < 1
+            if stillParked { return }   // moved there by a display change, not by George
+            parkedFrame = nil           // George moved it: that is his new place
+        }
         guard let saved = PanelPlacement.save(frame, displays: Self.displays()),
               let data = try? JSONEncoder().encode(saved) else { return }
         UserDefaults.standard.set(data, forKey: Self.frameKey)
