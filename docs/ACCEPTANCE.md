@@ -6,6 +6,14 @@ Manual run on George's Mac, about 15 minutes. Build and install first: `make tes
 - [ ] Unplug the DJI receiver during preview: the picker updates and nothing crashes. During a take the camera and
       mic pickers are greyed out.
 - [ ] 30 s take on iPhone + DJI: the file plays in QuickTime, audio is from the DJI, and the `-vertical.mov` is 1080x1920.
+- [ ] Take audio is AAC 48 kHz, with the DJI and again with the built-in mic, while Voice follow still works:
+      `mdls -name kMDItemAudioSampleRate -name kMDItemAudioChannelCount -name kMDItemAudioBitRate <take>.mov` shows
+      48000, and `ffprobe -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate,channels,bit_rate -of csv=p=0 <take>.mov`
+      prints `aac,48000,1,…` (or `,2,` for a stereo mic) with a bit rate near 128000 (192000 stereo), not
+      `aac,16000,1,46501`. The same for the `-vertical.mov`. The sound is really full range, not 16 kHz blown up:
+      `ffmpeg -hide_banner -i <take>.mov -af "highpass=f=9000,volumedetect" -f null - 2>&1 | grep mean_volume` is
+      well above -80 dB for a take with speech (about -91 dB would mean nothing above 8 kHz). The banner has no
+      "audio recorded at 16 kHz" warning.
 - [ ] Speech follow on the sample script: the highlight tracks, a pause stops scrolling, a re-take jumps back.
 - [ ] Tracking latency: read the sample script at a normal pace. The highlighted word stays within about one word of
       your voice (no visible pile-up of two or more words), the very first word moves on its own, and a row change

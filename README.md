@@ -41,7 +41,7 @@ tccutil reset SpeechRecognition com.aipexforge.prompter
 ## Where takes are saved
 
 `~/Movies/Prompter` by default (changeable in Settings). The vertical copy is saved next to the take with a
-`-vertical` suffix.
+`-vertical` suffix. A take is HEVC video with AAC 48 kHz audio (128 kbit/s mono, or 192 kbit/s for a stereo mic).
 
 ## Shortcuts
 

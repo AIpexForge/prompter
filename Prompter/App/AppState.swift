@@ -252,7 +252,8 @@ final class AppState {
         Task { @MainActor in
             // The file says what was really recorded, whatever the camera reported: warn when it would show.
             let recorded = await TakeInspector.inspect(url)
-            let problems = [AntiFlicker.takeWarning(recordedFps: recorded.videoFps, mainsHz: mainsHz)].compactMap { $0 }
+            let problems = [AntiFlicker.takeWarning(recordedFps: recorded.videoFps, mainsHz: mainsHz),
+                            RecordedAudio.warning(recordedSampleRate: recorded.audioSampleRate)].compactMap { $0 }
             let note = stopped + (problems.isEmpty ? "" : ". Check: " + problems.joined(separator: "; "))
             if !problems.isEmpty, url == lastSavedURL { banner = "Saved \(url.lastPathComponent)\(note)" }
             guard makeVertical else { takeIsReady(url); return }

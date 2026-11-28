@@ -146,7 +146,8 @@ final class CaptureController: NSObject, @unchecked Sendable {
             }
             if !session.outputs.contains(audioTap) {
                 if session.canAddOutput(audioTap) {
-                    // 16 kHz mono float for the speech recognizer, independent of the movie's audio format.
+                    // 16 kHz mono float for the speech recognizer. The movie output gets its own audio format
+                    // below: without one, the take's sound came out in this format (2026-11-28: AAC 16 kHz mono).
                     audioTap.audioSettings = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000,
                                               AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 32,
                                               AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false]
@@ -160,6 +161,16 @@ final class CaptureController: NSObject, @unchecked Sendable {
                 // availableVideoCodecTypes is iOS-only; HEVC is available on Apple Silicon macOS 15+.
                 movieOutput.setOutputSettings([AVVideoCodecKey: AVVideoCodecType.hevc], for: conn)
                 if conn.isVideoMirroringSupported { conn.automaticallyAdjustsVideoMirroring = false; conn.isVideoMirrored = false }
+            }
+            if let conn = movieOutput.connection(with: .audio) {
+                // Said outright, so the file never takes over the speech feed's 16 kHz mono: AAC at 48 kHz, mono
+                // or stereo like the mic (RecordedAudio). Connections are re-made with the inputs: set every time.
+                let audio = RecordedAudio.settings(inputChannels: audioInput.flatMap { Self.channelCount($0.device) })
+                movieOutput.setOutputSettings([AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: audio.sampleRate,
+                                               AVNumberOfChannelsKey: audio.channels, AVEncoderBitRateKey: audio.bitRate],
+                                              for: conn)
+                let line = "take audio: AAC \(audio.sampleRate) Hz, \(audio.channels) ch, \(audio.bitRate) bit/s"
+                Self.log.notice("\(line, privacy: .public)")
             }
             session.commitConfiguration()
             // The preview is mirrored like a selfie; the recording is not (spec §7.2). Preview connections are re-created
@@ -210,6 +221,12 @@ final class CaptureController: NSObject, @unchecked Sendable {
         let line = "camera \(when): \(dims.width)x\(dims.height) at \(fps) fps, mains \(mainsHz) Hz"
         Self.log.notice("\(line, privacy: .public)")
         storeStatus(CameraStatus(width: Int(dims.width), height: Int(dims.height), fps: fps, mainsHz: mainsHz))
+    }
+
+    /// Channels of the mic's current format (nil if it does not say).
+    private static func channelCount(_ mic: AVCaptureDevice) -> Int? {
+        guard let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(mic.activeFormat.formatDescription) else { return nil }
+        return Int(asbd.pointee.mChannelsPerFrame)
     }
 
     private static func frameRate(_ frameDuration: CMTime) -> Double {
