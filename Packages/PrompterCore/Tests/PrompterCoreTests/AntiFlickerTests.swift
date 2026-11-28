@@ -164,4 +164,45 @@ final class AntiFlickerTests: XCTestCase {
         XCTAssertEqual(AntiFlicker.exportFrameRate(sourceFps: 0), 30)     // unknown
         XCTAssertEqual(AntiFlicker.exportFrameRate(sourceFps: 1000), 30)  // nonsense
     }
+
+    // MARK: Review findings (2026-11-28)
+
+    func testAFewDroppedFramesAreNotARollingBand() {
+        // A file's frame rate is frames / duration: two dropped frames in a 15 s take read as 29.87 fps.
+        XCTAssertNil(AntiFlicker.takeWarning(recordedFps: 29.87, mainsHz: 60))
+        XCTAssertNil(AntiFlicker.takeWarning(recordedFps: 29.5, mainsHz: 60))
+        XCTAssertEqual(AntiFlicker.takeWarning(recordedFps: 25.1, mainsHz: 60),
+                       "recorded at 25 fps: under 60 Hz lights a band rolls through the picture")
+        XCTAssertEqual(AntiFlicker.commonRate(29.87), 30)
+        XCTAssertEqual(AntiFlicker.commonRate(24.8), 25)
+        XCTAssertEqual(AntiFlicker.commonRate(23.976), 24)
+        XCTAssertEqual(AntiFlicker.commonRate(59.6), 60)
+        XCTAssertEqual(AntiFlicker.commonRate(27), 27)   // not near a usual rate: left alone
+    }
+
+    func testVerticalCopyOfATakeWithDroppedFramesStaysAtThirty() {
+        XCTAssertEqual(AntiFlicker.exportFrameRate(sourceFps: 29.4), 30)   // was 29: a stutter
+        XCTAssertEqual(AntiFlicker.exportFrameRate(sourceFps: 24.7), 25)
+        XCTAssertEqual(AntiFlicker.exportFrameRate(sourceFps: 27), 27)
+    }
+
+    func testTwentyFourBeatsTwentyFiveUnder60Hz() {
+        // 120 / 24 = 5: steady. A camera with only 24 and 25 must not be put on 25.
+        let formats = [Format(width: 1920, height: 1080, ranges: [Range(min: 24, max: 24), Range(min: 25, max: 25)])]
+        let c = AntiFlicker.chooseFormat(formats, mainsHz: 60)
+        XCTAssertEqual(c?.fps, 24)
+        XCTAssertEqual(c?.isSteady, true)
+        // And 24 is better to watch than 15 when both are steady.
+        let slow = [Format(width: 1920, height: 1080, ranges: [Range(min: 15, max: 15), Range(min: 24, max: 24)])]
+        XCTAssertEqual(AntiFlicker.chooseFormat(slow, mainsHz: 60)?.fps, 24)
+    }
+
+    func testAChoiceIsOnlyCalledSteadyWhenItsRealRateIs() {
+        // A fixed 30.14 is close enough to be offered as "30", but it rolls (0.56 Hz): choice and caption must agree.
+        let formats = [Format(width: 1920, height: 1080, ranges: [Range(min: 30.14, max: 30.14)])]
+        let c = AntiFlicker.chooseFormat(formats, mainsHz: 60)
+        XCTAssertEqual(c?.fps ?? 0, 30.14, accuracy: 0.001)
+        XCTAssertEqual(c?.isSteady, false)
+        XCTAssertEqual(c.map { AntiFlicker.isSteady(fps: $0.fps, mainsHz: 60) }, false)
+    }
 }

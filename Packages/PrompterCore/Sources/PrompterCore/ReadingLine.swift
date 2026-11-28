@@ -1,5 +1,10 @@
 /// Where the prompter scrolls to: the wrapped row that holds the current word is pinned to the top of the script
-/// area, so the top line is always the line to read (pure; the view feeds it word positions and sizes).
+/// area, so the top line is always the line to read.
+///
+/// The view uses `pinnedWord`, `topInset`, `viewportHeight`, `bottomPadding` and `scrollDuration`, and scrolls with
+/// `scrollTo(word, anchor: .top)`. `rowStart`, `offset(pinning:)` and `maxOffset` state, in terms of `FlowMath`
+/// positions, what that scroll must come to (a word's top is its row's top; the last row can reach the top); the
+/// tests hold the layout maths to it. They do not exercise SwiftUI's scrolling: only the Mac can.
 public enum ReadingLine {
     /// Height of the strip at the top of the panel that holds the drag grip. The script area starts below it, so
     /// the pinned row is never clipped by the panel's edge or hidden under the grip.

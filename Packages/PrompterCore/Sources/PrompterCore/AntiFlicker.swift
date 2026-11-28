@@ -95,11 +95,11 @@ public enum AntiFlicker {
     }
 
     /// Frame rates that divide the flicker frequency, most wanted first: 30 then 60 on 60 Hz mains (25, 50 on
-    /// 50 Hz), then the slower ones a camera might be limited to. 24 and 25 are never used on 60 Hz mains by
-    /// choice: 25 rolls, and "24" is usually 23.976, which rolls too.
+    /// 50 Hz), then the slower ones a camera might be limited to, faster before slower (24, 20, 15 on 60 Hz).
+    /// 25 is never used on 60 Hz mains while the camera offers one of these.
     public static func steadyFrameRates(mainsHz: Double) -> [Double] {
         let flicker = 2 * mainsHz
-        return [4.0, 2, 8, 6].map { flicker / $0 }
+        return [4.0, 2, 5, 6, 8].map { flicker / $0 }
     }
 
     /// The camera format and frame rate to record with: the largest format that offers the most wanted steady
@@ -114,8 +114,9 @@ public enum AntiFlicker {
                 let area = format.width * format.height
                 if area > bestArea {
                     bestArea = area
+                    // The camera's own figure decides: a fixed 30.14 is offered as "30" but still rolls.
                     best = Choice(formatIndex: i, rangeIndex: match.index, fps: match.fps, duration: match.duration,
-                                  isSteady: true)
+                                  isSteady: isSteady(fps: match.fps, mainsHz: mainsHz))
                 }
             }
             if let best { return best }
@@ -183,14 +184,25 @@ public enum AntiFlicker {
     /// What to tell George about a finished take whose real frame rate rolls under his lights; nil when it is fine
     /// or the rate could not be read (0).
     public static func takeWarning(recordedFps: Double, mainsHz: Double) -> String? {
-        guard recordedFps > 0, !isSteady(fps: recordedFps, mainsHz: mainsHz) else { return nil }
-        return "recorded at \(rateText(recordedFps)) fps: under \(rateText(mainsHz)) Hz lights a band rolls through the picture"
+        let fps = commonRate(recordedFps)
+        guard fps > 0, !isSteady(fps: fps, mainsHz: mainsHz) else { return nil }
+        return "recorded at \(rateText(fps)) fps: under \(rateText(mainsHz)) Hz lights a band rolls through the picture"
     }
 
     /// Frame rate for the vertical copy: the take's own, as a whole number (29.97 -> 30); 30 when unknown.
     public static func exportFrameRate(sourceFps: Double) -> Int {
-        let rounded = sourceFps.rounded()
+        let rounded = commonRate(sourceFps).rounded()
         return rounded >= 1 && rounded <= 120 ? Int(rounded) : 30
+    }
+
+    /// A frame rate read from a file, as the usual rate it stands for. A file's rate is frames / duration, so a
+    /// take with a few dropped frames reads 29.87 or 29.4 although the camera ran at 30: within 2% of a usual
+    /// rate it is that rate. Anything else is left as measured.
+    public static func commonRate(_ measured: Double) -> Double {
+        let usual: [Double] = [24, 25, 30, 48, 50, 60, 120]
+        guard let nearest = usual.min(by: { abs($0 - measured) < abs($1 - measured) }),
+              abs(nearest - measured) <= nearest * 0.02 + 1e-9 else { return measured }
+        return nearest
     }
 
     /// "30", "29.97", "12.5".

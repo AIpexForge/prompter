@@ -47,7 +47,9 @@ struct PrompterView: View {
                     // Hover or Space pauses the cursor, not the pinning: the position stays right while paused.
                     .onChange(of: state.currentWord, initial: true) { _, _ in pin(proxy, animated: true) }
                     .onChange(of: app.scrollRequest) { _, _ in pin(proxy, animated: true) }   // Restart, nudge, mode
-                    .onChange(of: state.isPaused) { _, _ in pin(proxy, animated: true) }      // back from a peek ahead
+                    // Back from a peek ahead once reading goes on. Not in Manual mode: there the text stays where
+                    // the trackpad left it (hovering the panel changes the pause state too).
+                    .onChange(of: state.isPaused) { _, _ in if app.followState.mode != .manual { pin(proxy, animated: true) } }
                     .onChange(of: doc) { _, _ in repin(proxy) }
                     .onChange(of: s.fontSize) { _, _ in repin(proxy) }
                     .onChange(of: geo.size) { _, _ in repin(proxy) }

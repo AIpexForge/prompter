@@ -31,12 +31,15 @@ final class AVKitGuardTests: XCTestCase {
         return (hits.sorted(), files, avKitFiles)
     }
 
-    /// The module of an import line ("@preconcurrency import AVFoundation" -> "AVFoundation"), else nil.
+    /// The module of an import line, else nil: "@preconcurrency import AVFoundation" -> "AVFoundation",
+    /// "import struct AVKit.AVPlayerViewControlsStyle;" -> "AVKit".
     static func importedModule(_ code: String) -> String? {
-        let words = code.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
-        guard let i = words.firstIndex(of: "import"), i + 1 < words.count,
-              words[..<i].allSatisfy({ $0.hasPrefix("@") }) else { return nil }
-        return words[i + 1]
+        var words = code.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == ";" }).map(String.init)
+        guard let i = words.firstIndex(of: "import"), words[..<i].allSatisfy({ $0.hasPrefix("@") }) else { return nil }
+        words.removeFirst(i + 1)
+        let kinds: Set<String> = ["struct", "class", "enum", "protocol", "typealias", "func", "var", "let"]
+        if let first = words.first, kinds.contains(first) { words.removeFirst() }
+        return words.first?.split(separator: ".").first.map(String.init)
     }
 
     /// True when `name` appears in `code` as a whole identifier ("VideoPlayer(…)", not "TakeVideoPlayer" or
@@ -66,7 +69,15 @@ final class AVKitGuardTests: XCTestCase {
         let result = try Self.scan(root: root, dirs: ["Prompter"])
         XCTAssertGreaterThan(result.avKitFiles, 0, "No app file imports AVKit: has the take player moved?")
         let project = try String(contentsOf: root.appendingPathComponent("project.yml"), encoding: .utf8)
-        XCTAssertTrue(project.contains("sdk: AVKit.framework"), "project.yml must list `sdk: AVKit.framework` for the app target")
+        XCTAssertTrue(Self.linksAVKit(projectYAML: project), "project.yml must list `sdk: AVKit.framework` for the app target")
+    }
+
+    /// True when a line of the XcodeGen project that is not a comment lists AVKit.framework as an SDK dependency.
+    static func linksAVKit(projectYAML: String) -> Bool {
+        projectYAML.components(separatedBy: "\n").contains { line in
+            let code = (line.components(separatedBy: "#").first ?? "").trimmingCharacters(in: .whitespaces)
+            return code.hasSuffix("sdk: AVKit.framework")
+        }
     }
 
     /// The guard must catch `VideoPlayer` and the AVKit + SwiftUI import pair, and allow an AppKit-only AVKit file,
@@ -87,11 +98,24 @@ final class AVKitGuardTests: XCTestCase {
         // SwiftUI VideoPlayer(player:) is not used here
         final class Host: NSView { let view = AVPlayerView(); let bar = TakeVideoPlayerBar() }
         """
+        // Other spellings of the same imports are caught too.
+        let sly = """
+        import struct AVKit.AVPlayerViewControlsStyle;
+        import SwiftUI;
+        """
         try bad.write(to: dir.appendingPathComponent("Src/Bad.swift"), atomically: true, encoding: .utf8)
         try good.write(to: dir.appendingPathComponent("Src/Good.swift"), atomically: true, encoding: .utf8)
+        try sly.write(to: dir.appendingPathComponent("Src/Sly.swift"), atomically: true, encoding: .utf8)
         let result = try Self.scan(root: dir, dirs: ["Src"])
-        XCTAssertEqual(result.files, 2)
-        XCTAssertEqual(result.avKitFiles, 2)
-        XCTAssertEqual(result.hits, ["Bad.swift imports AVKit with SwiftUI", "Bad.swift:4 VideoPlayer"])
+        XCTAssertEqual(result.files, 3)
+        XCTAssertEqual(result.avKitFiles, 3)
+        XCTAssertEqual(result.hits, ["Bad.swift imports AVKit with SwiftUI", "Bad.swift:4 VideoPlayer",
+                                     "Sly.swift imports AVKit with SwiftUI"])
+    }
+
+    func testACommentedOutLinkLineDoesNotCount() {
+        XCTAssertTrue(Self.linksAVKit(projectYAML: "    dependencies:\n      - sdk: AVKit.framework\n"))
+        XCTAssertFalse(Self.linksAVKit(projectYAML: "    dependencies:\n      # - sdk: AVKit.framework\n"))
+        XCTAssertFalse(Self.linksAVKit(projectYAML: "    dependencies:\n      - package: PrompterCore\n"))
     }
 }

@@ -10,7 +10,8 @@ Manual run on George's Mac, about 15 minutes. Build and install first: `make tes
       `mdls -name kMDItemAudioSampleRate -name kMDItemAudioChannelCount -name kMDItemAudioBitRate <take>.mov` shows
       48000, and `ffprobe -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate,channels,bit_rate -of csv=p=0 <take>.mov`
       prints `aac,48000,1,…` (or `,2,` for a stereo mic) with a bit rate near 128000 (192000 stereo), not
-      `aac,16000,1,46501`. The same for the `-vertical.mov`. The sound is really full range, not 16 kHz blown up:
+      `aac,16000,1,46501`. The `-vertical.mov` has an AAC track at 44.1 or 48 kHz (the export preset decides its
+      channel count and bit rate), not 16 kHz. The sound is really full range, not 16 kHz blown up:
       `ffmpeg -hide_banner -i <take>.mov -af "highpass=f=9000,volumedetect" -f null - 2>&1 | grep mean_volume` is
       well above -80 dB for a take with speech (about -91 dB would mean nothing above 8 kHz). The banner has no
       "audio recorded at 16 kHz" warning.
