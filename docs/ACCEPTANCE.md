@@ -40,6 +40,19 @@ Manual run on George's Mac, about 15 minutes. Build and install first: `make tes
       crash of 2026-11-28 never happens under the debugger). Record 15 s and press Stop. A few seconds later the
       preview opens and plays; the app keeps running. Do it three times in a row, and once with "Make 9:16 vertical
       copy" off. `otool -L ~/Applications/Prompter.app/Contents/MacOS/Prompter | grep AVKit` lists AVKit.framework.
+- [ ] No rolling band (60 Hz lights): with Settings > Recording > Anti-flicker on "60 Hz" (the default), the line under
+      the camera picker reads "Source 1920×1080 · 30 fps · Anti-flicker 60 Hz: frame rate only" (size depends on the
+      camera). Record 15 s under the room lights with the iPhone, and again with the MacBook camera. In both takes
+      no dark band travels up or down the picture, and the banner has no "recorded at … fps" warning.
+      `ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate,avg_frame_rate -of csv=p=0 <take>.mov`
+      prints `30/1,30/1` (or 30000/1001), not `25/1`.
+- [ ] Anti-flicker setting: switch it to "50 Hz": the caption changes to 25 fps at once (the picker is greyed out
+      during a take); a take is 25 fps and its vertical copy too. Switch back to "60 Hz": 30 fps again. Quit and
+      relaunch: the setting is kept. "Auto (by region)" gives 30 fps on a Mac set to the United States.
+- [ ] If a take still comes out at 25 fps: the banner says "recorded at 25 fps: under 60 Hz lights a band rolls through
+      the picture". Send the output of
+      `log show --last 10m --predicate 'subsystem == "com.aipexforge.prompter"'` (camera formats, chosen rate, and
+      what the camera reported after start, 2 s later and at take start).
 - [ ] Play Last Take: after Stop, the preview opens by itself and plays the vertical copy (the window is 9:16) once
       it is written. Close it (Esc), then "Play Last Take" opens it again; the player controls play, pause and scrub; "Reveal in Finder"
       selects the take and its vertical copy. With "Make 9:16 vertical copy" off, the original plays. With "Show

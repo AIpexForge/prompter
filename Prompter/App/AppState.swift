@@ -77,7 +77,7 @@ final class AppState {
                 if self.isHoveringPanel, let over = self.isPointerOverPanel, !over() { self.setHoveringPanel(false) }
                 self.engine.tick(at: Date().timeIntervalSinceReferenceDate)
                 self.publish()
-                let res = self.capture.chosenResolutionText; if res != self.sourceResolution { self.sourceResolution = res }
+                let res = self.capture.sourceCaption; if res != self.sourceResolution { self.sourceResolution = res }
             }
         }
         // Common modes: keeps ticking while a window is dragged or a menu is open (default mode would freeze it).
@@ -93,7 +93,7 @@ final class AppState {
         let mic = DeviceDefaults.pickMic(saved: settings.micID, available: devices.mics)
         settings.cameraID = cam?.id
         settings.micID = mic?.id
-        capture.configure(cameraID: cam?.id, micID: mic?.id)
+        capture.configure(cameraID: cam?.id, micID: mic?.id, mainsHz: mainsHz)
         setMode(settings.followMode)
     }
 
@@ -169,8 +169,17 @@ final class AppState {
 
     // MARK: Devices
 
-    func selectCamera(_ id: String) { settings.cameraID = id; capture.configure(cameraID: id, micID: settings.micID) }
-    func selectMic(_ id: String) { settings.micID = id; capture.configure(cameraID: settings.cameraID, micID: id) }
+    func selectCamera(_ id: String) { settings.cameraID = id; capture.configure(cameraID: id, micID: settings.micID, mainsHz: mainsHz) }
+    func selectMic(_ id: String) { settings.micID = id; capture.configure(cameraID: settings.cameraID, micID: id, mainsHz: mainsHz) }
+
+    /// Mains frequency of the room lights, from the Anti-flicker setting ("Auto" goes by the Mac's region).
+    private var mainsHz: Double { AntiFlicker.mainsHz(settings.antiFlicker, regionCode: Locale.current.region?.identifier) }
+
+    /// The Anti-flicker setting changed: give the camera its new frame rate (not in the middle of a take).
+    func antiFlickerChanged() {
+        guard !isRecording, countdown == nil else { return }
+        capture.configure(cameraID: settings.cameraID, micID: settings.micID, mainsHz: mainsHz)
+    }
 
     /// A device was plugged in or removed. If the selected camera or mic is gone, say which one and fall back
     /// to the default choice. (A take in progress is finished by AVFoundation and its file is kept.)
@@ -186,7 +195,7 @@ final class AppState {
         }
         guard !lost.isEmpty else { return }
         banner = "The \(lost.joined(separator: " and ")) was disconnected. Switched to the default device."
-        capture.configure(cameraID: settings.cameraID, micID: settings.micID)
+        capture.configure(cameraID: settings.cameraID, micID: settings.micID, mainsHz: mainsHz)
     }
 
     // MARK: Recording
@@ -234,12 +243,19 @@ final class AppState {
         lastSavedURL = url
         lastVerticalURL = nil
         // A take cut short (disk full, device lost) is kept when playable, and the banner says why it stopped.
-        let note = error.map { " (stopped early: \($0.localizedDescription))" } ?? ""
-        banner = "Saved \(url.lastPathComponent)\(note)"
-        guard settings.makeVerticalCopy else { takeIsReady(url); return }
+        let stopped = error.map { " (stopped early: \($0.localizedDescription))" } ?? ""
+        banner = "Saved \(url.lastPathComponent)\(stopped)"
+        let makeVertical = settings.makeVerticalCopy
         let dest = FileNaming.verticalURL(for: url)
         let offset = settings.cropOffset
+        let mainsHz = mainsHz
         Task { @MainActor in
+            // The file says what was really recorded, whatever the camera reported: warn when it would show.
+            let recorded = await TakeInspector.inspect(url)
+            let problems = [AntiFlicker.takeWarning(recordedFps: recorded.videoFps, mainsHz: mainsHz)].compactMap { $0 }
+            let note = stopped + (problems.isEmpty ? "" : ". Check: " + problems.joined(separator: "; "))
+            if !problems.isEmpty, url == lastSavedURL { banner = "Saved \(url.lastPathComponent)\(note)" }
+            guard makeVertical else { takeIsReady(url); return }
             do {
                 try await VerticalExporter.export(source: url, to: dest, offset: offset)
                 // A newer take may have been saved meanwhile: its state and banner win.

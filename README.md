@@ -66,6 +66,28 @@ the menu bar and the notch, or on another display. It comes back at the same pla
 after a relaunch, and under the notch if that display is gone. Double-click the grip, or choose Recording > Snap
 Prompter to Notch, to put it back under the notch.
 
+## Light flicker (Anti-flicker)
+
+Room lights on mains power flicker at twice the mains frequency (120 Hz on 60 Hz mains). A camera frame rate that
+does not divide that frequency shows it as a dark band rolling through the picture: 25 fps under 60 Hz lights
+rolls five times a second. Settings > Recording > Anti-flicker picks the frame rate that keeps the bands still:
+
+| Setting | Camera frame rate |
+| --- | --- |
+| 60 Hz (default; North America) | 30 fps (60 if the camera has no 30) |
+| 50 Hz | 25 fps (50 if the camera has no 25) |
+| Auto (by region) | 60 Hz or 50 Hz from the Mac's region |
+
+The line under the camera picker shows what the camera reports, for example "Source 1920×1080 · 30 fps ·
+Anti-flicker 60 Hz: frame rate only". After each take the file's real frame rate is checked, and the banner says
+so if it would roll.
+
+Limits. macOS gives apps no control over a camera's exposure time (that part of AVFoundation is iOS only), so the
+frame rate is the only thing Prompter sets: still, faint stripes can remain under strong flicker when the camera
+chooses a very short exposure in a bright room. An iPhone used as Continuity Camera, and virtual cameras, decide
+their own exposure and may not honor the requested frame rate; the banner after the take tells you when that
+happened. Dimming the flickering light, or adding daylight, helps in that case.
+
 ## Playing a take
 
 After you stop recording, a preview of the take opens and plays (the vertical copy once it is written, otherwise

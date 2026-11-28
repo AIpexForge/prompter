@@ -23,6 +23,8 @@ final class AppSettings {
     var hoverPauses: Bool { didSet { defaults.set(hoverPauses, forKey: "hoverPauses") } }
     var stopAtEnd: Bool { didSet { defaults.set(stopAtEnd, forKey: "stopAtEnd") } }
     var showPreviewAfterRecording: Bool { didSet { defaults.set(showPreviewAfterRecording, forKey: "showPreviewAfterRecording") } }
+    /// Mains frequency of the room lights; decides the camera's frame rate (see `AntiFlicker`).
+    var antiFlicker: AntiFlickerSetting { didSet { defaults.set(antiFlicker.rawValue, forKey: "antiFlicker") } }
     var followMode: FollowMode { didSet { defaults.set(followMode.rawValue, forKey: "followMode") } }
     var wordsPerMinute: Double { didSet { defaults.set(wordsPerMinute, forKey: "wordsPerMinute") } }
     var saveFolderPath: String { didSet { defaults.set(saveFolderPath, forKey: "saveFolderPath") } }
@@ -51,6 +53,7 @@ final class AppSettings {
         hoverPauses = defaults.object(forKey: "hoverPauses") as? Bool ?? true
         stopAtEnd = defaults.object(forKey: "stopAtEnd") as? Bool ?? false
         showPreviewAfterRecording = defaults.object(forKey: "showPreviewAfterRecording") as? Bool ?? true
+        antiFlicker = AntiFlickerSetting(rawValue: defaults.string(forKey: "antiFlicker") ?? "") ?? .standard
         followMode = FollowMode(rawValue: defaults.string(forKey: "followMode") ?? "") ?? .voice
         wordsPerMinute = defaults.object(forKey: "wordsPerMinute") as? Double ?? 150
         saveFolderPath = defaults.string(forKey: "saveFolderPath")

@@ -1,5 +1,7 @@
 @preconcurrency import AVFoundation
 import Foundation
+import os
+import PrompterCore
 
 /// Why a take could not start or was cut short.
 enum CaptureError: LocalizedError {
@@ -20,7 +22,12 @@ final class CaptureController: NSObject, @unchecked Sendable {
     private let lock = NSLock()
     private var _videoInput: AVCaptureDeviceInput?
     private var audioInput: AVCaptureDeviceInput?
-    private var _chosenDimensions: CMVideoDimensions?
+    private var _cameraStatus: CameraStatus?
+    /// The camera whose configuration lock we hold, and the frame duration it must keep (session queue only).
+    private var lockedCamera: AVCaptureDevice?
+    private var wantedFrameDuration: CMTime?
+    private var mainsHz = 60.0
+    private static let log = Logger(subsystem: "com.aipexforge.prompter", category: "capture")
     private var _onAudioBuffer: (@Sendable (CMSampleBuffer) -> Void)?
     private var _onRecordingFinished: (@Sendable (URL, Error?, Bool) -> Void)?
     private var _onError: (@Sendable (String) -> Void)?
@@ -30,14 +37,23 @@ final class CaptureController: NSObject, @unchecked Sendable {
         set { lock.withLock { _videoInput = newValue } }
     }
 
-    /// Dimensions of the format `selectBestFormat` chose at the last configure (nil if no camera).
-    /// Compare a recorded file against this to detect a format reset.
-    var chosenDimensions: CMVideoDimensions? { lock.withLock { _chosenDimensions } }
-    /// The chosen camera format as "3840×2160", for the UI (spec §7.3).
-    var chosenResolutionText: String? { chosenDimensions.map { "\($0.width)×\($0.height)" } }
+    /// What the camera reports after the last configure: format size and frame rate (nil if no camera).
+    struct CameraStatus: Equatable, Sendable {
+        var width: Int
+        var height: Int
+        /// Frames per second the camera says it delivers. The recorded file is checked as well (TakeInspector).
+        var fps: Double
+        var mainsHz: Double
+    }
 
-    private func storeChosenDimensions(_ dims: CMVideoDimensions?) {
-        lock.withLock { _chosenDimensions = dims }
+    var cameraStatus: CameraStatus? { lock.withLock { _cameraStatus } }
+    /// "1920×1080 · 30 fps · Anti-flicker 60 Hz: frame rate only", for the UI (spec §7.3).
+    var sourceCaption: String? {
+        cameraStatus.map { AntiFlicker.caption(width: $0.width, height: $0.height, fps: $0.fps, mainsHz: $0.mainsHz) }
+    }
+
+    private func storeStatus(_ status: CameraStatus?) {
+        lock.withLock { _cameraStatus = status }
     }
 
     /// Called on `audioQueue` for every mic buffer (speech recognition + level meter).
@@ -71,25 +87,30 @@ final class CaptureController: NSObject, @unchecked Sendable {
         DispatchQueue.main.async { cb?(message) }
     }
 
-    /// Configures inputs/outputs for the chosen devices and starts the session.
-    func configure(cameraID: String?, micID: String?) {
+    /// Configures inputs/outputs for the chosen devices and starts the session. `mainsHz` (50 or 60) is the
+    /// frequency of the room lights' mains: the camera gets a frame rate that does not make their flicker roll.
+    func configure(cameraID: String?, micID: String?, mainsHz: Double) {
         sessionQueue.async { [self] in
             session.beginConfiguration()
-            // .inputPriority is iOS-only. On macOS the session honors a custom
-            // activeFormat if the device stays locked through startRunning().
-            var formatLockedDevice: AVCaptureDevice?
+            // .inputPriority is iOS-only. On macOS the session only leaves a custom activeFormat and frame rate
+            // alone while the device is locked for configuration, so the camera stays locked for as long as it is
+            // this session's input (round 1 unlocked right after startRunning(); the take of 2026-11-28 then came
+            // out at 25 fps although 30 was set).
+            releaseCamera()
+            self.mainsHz = mainsHz
             if let v = videoInput { session.removeInput(v); videoInput = nil }
             if let a = audioInput { session.removeInput(a); audioInput = nil }
-            storeChosenDimensions(nil)
+            storeStatus(nil)
             if let id = cameraID {
                 if let cam = AVCaptureDevice(uniqueID: id) {
                     do {
                         let input = try AVCaptureDeviceInput(device: cam)
                         if session.canAddInput(input) {
                             session.addInput(input); videoInput = input
-                            let dims = Self.selectBestFormat(cam, onFailure: { m in self.report(m) })
-                            if dims != nil { formatLockedDevice = cam }
-                            storeChosenDimensions(dims)
+                            if let duration = Self.applyFormat(cam, mainsHz: mainsHz, onFailure: { m in self.report(m) }) {
+                                lockedCamera = cam
+                                wantedFrameDuration = duration
+                            }
                         } else {
                             report("Can't add the camera to the session.")
                         }
@@ -148,35 +169,100 @@ final class CaptureController: NSObject, @unchecked Sendable {
                 c.isVideoMirrored = true
             }
             if !session.isRunning { session.startRunning() }
-            // Unlock after startRunning so macOS does not reset the chosen format.
-            formatLockedDevice?.unlockForConfiguration()
+            guard let cameraID = lockedCamera?.uniqueID else { return }
+            checkCamera(when: "after start")
+            // Once more when the session has settled: a reset by the session would show up here.
+            sessionQueue.asyncAfter(deadline: .now() + 2) { [self] in
+                guard lockedCamera?.uniqueID == cameraID else { return }   // another configure came in between
+                checkCamera(when: "2 s after start")
+            }
         }
     }
 
-    /// Highest resolution format at <= 30 fps (prefers 4K), locked to 30 fps.
-    /// Returns the chosen dimensions, or nil if there was no candidate or the device could not be locked.
-    /// On success the device is left locked so the caller can unlock after `startRunning()`;
-    /// unlocking earlier lets the macOS session reset the format.
-    @discardableResult
-    static func selectBestFormat(_ device: AVCaptureDevice, onFailure: (String) -> Void = { _ in }) -> CMVideoDimensions? {
-        let candidates = device.formats.filter { f in
-            f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 30 && $0.minFrameRate <= 30 }
+    /// Lets go of the camera we kept locked (session queue).
+    private func releaseCamera() {
+        lockedCamera?.unlockForConfiguration()
+        lockedCamera = nil
+        wantedFrameDuration = nil
+    }
+
+    /// Reads back what the locked camera reports, puts its frame rate back if it moved, and publishes the status
+    /// (session queue).
+    private func checkCamera(when: String) {
+        guard let camera = lockedCamera else { return }
+        if let wanted = wantedFrameDuration,
+           CMTimeCompare(camera.activeVideoMinFrameDuration, wanted) != 0
+            || CMTimeCompare(camera.activeVideoMaxFrameDuration, wanted) != 0 {
+            let moved = "frame duration moved \(when): min \(camera.activeVideoMinFrameDuration.seconds) s, "
+                + "max \(camera.activeVideoMaxFrameDuration.seconds) s; wanted \(wanted.seconds) s"
+            Self.log.error("\(moved, privacy: .public)")
+            // Only a duration the active format lists may be set (anything else raises an exception).
+            let allowed = camera.activeFormat.videoSupportedFrameRateRanges.contains {
+                CMTimeCompare($0.minFrameDuration, wanted) <= 0 && CMTimeCompare(wanted, $0.maxFrameDuration) <= 0
+            }
+            if allowed {
+                camera.activeVideoMinFrameDuration = wanted
+                camera.activeVideoMaxFrameDuration = wanted
+            }
         }
-        guard let best = candidates.max(by: { a, b in
-            let da = CMVideoFormatDescriptionGetDimensions(a.formatDescription)
-            let db = CMVideoFormatDescriptionGetDimensions(b.formatDescription)
-            return Int(da.width) * Int(da.height) < Int(db.width) * Int(db.height)
-        }) else { return nil }
+        let dims = CMVideoFormatDescriptionGetDimensions(camera.activeFormat.formatDescription)
+        let fps = Self.frameRate(camera.activeVideoMinFrameDuration)
+        let line = "camera \(when): \(dims.width)x\(dims.height) at \(fps) fps, mains \(mainsHz) Hz"
+        Self.log.notice("\(line, privacy: .public)")
+        storeStatus(CameraStatus(width: Int(dims.width), height: Int(dims.height), fps: fps, mainsHz: mainsHz))
+    }
+
+    private static func frameRate(_ frameDuration: CMTime) -> Double {
+        let seconds = frameDuration.seconds
+        return seconds.isFinite && seconds > 0 ? 1 / seconds : 0
+    }
+
+    /// Sets the largest format that offers a frame rate at which the lights' flicker stands still (30 fps on 60 Hz
+    /// mains, 25 on 50 Hz; never 25 on 60 Hz when the camera offers 30: see `AntiFlicker`), and that rate as both
+    /// the shortest and the longest frame duration, so the camera cannot drift to another rate.
+    /// Returns the frame duration it set, or nil if there was no format or the device could not be locked.
+    /// On success the device is left locked: the caller keeps it locked while it is the session's input.
+    ///
+    /// Exposure time is not set: AVFoundation on macOS has no call for it (custom exposure is iOS only).
+    static func applyFormat(_ device: AVCaptureDevice, mainsHz: Double, onFailure: (String) -> Void = { _ in }) -> CMTime? {
+        let formats = device.formats
+        let described = formats.map { f -> AntiFlicker.Format in
+            let d = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
+            return AntiFlicker.Format(width: Int(d.width), height: Int(d.height), ranges: f.videoSupportedFrameRateRanges.map {
+                AntiFlicker.FrameRateRange(min: $0.minFrameRate, max: $0.maxFrameRate)
+            })
+        }
+        let listing = described.map { f in
+            "\(f.width)x\(f.height)@" + f.ranges.map { "\($0.min)-\($0.max)" }.joined(separator: ",")
+        }.joined(separator: " ")
+        let name = device.localizedName
+        log.notice("camera \(name, privacy: .public) formats: \(listing, privacy: .public)")
+        guard let choice = AntiFlicker.chooseFormat(described, mainsHz: mainsHz) else { return nil }
         do {
             try device.lockForConfiguration()
         } catch {
             onFailure("Can't set the camera format: \(error.localizedDescription)")
             return nil
         }
-        device.activeFormat = best
-        device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: 30)
-        device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: 30)
-        return CMVideoFormatDescriptionGetDimensions(best.formatDescription)
+        let format = formats[choice.formatIndex]
+        let range = format.videoSupportedFrameRateRanges[choice.rangeIndex]
+        // At an end of a range the camera's own duration is used: a camera refuses a duration it did not list.
+        let duration: CMTime
+        switch choice.duration {
+        case .rangeMax: duration = range.minFrameDuration
+        case .rangeMin: duration = range.maxFrameDuration
+        case .exact: duration = CMTime(value: 1000, timescale: CMTimeScale((choice.fps * 1000).rounded()))
+        }
+        device.activeFormat = format
+        device.activeVideoMinFrameDuration = duration
+        device.activeVideoMaxFrameDuration = duration
+        let chosen = "chose \(described[choice.formatIndex].width)x\(described[choice.formatIndex].height) at \(choice.fps) fps "
+            + "(frame duration \(duration.seconds) s, steady under \(mainsHz) Hz lights: \(choice.isSteady))"
+        log.notice("\(chosen, privacy: .public)")
+        if !choice.isSteady {
+            onFailure("This camera has no frame rate that suits \(Int(mainsHz)) Hz lights: flicker bands may roll through the picture.")
+        }
+        return duration
     }
 
     var isRecording: Bool { movieOutput.isRecording }
@@ -190,6 +276,8 @@ final class CaptureController: NSObject, @unchecked Sendable {
                 return
             }
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            // The take must start at the chosen frame rate: put it back if anything moved it since configure.
+            checkCamera(when: "at take start")
             movieOutput.startRecording(to: url, recordingDelegate: self)
         }
     }

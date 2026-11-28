@@ -24,10 +24,14 @@ struct MainView: View {
                     Picker("Mic", selection: Binding(get: { app.settings.micID ?? "" }, set: { app.selectMic($0) })) {
                         ForEach(app.devices.mics) { Text($0.name).tag($0.id) }
                     }
-                    if let res = app.sourceResolution { Text("Source \(res)").font(.caption).foregroundStyle(.secondary) }
                 }
                 // Switching devices rebuilds the session inputs, which would end a take in progress.
                 .disabled(app.isRecording || app.countdown != nil)
+                // Format, the frame rate the camera reports, and the anti-flicker state (its own line: it is long).
+                if let res = app.sourceResolution {
+                    Text("Source \(res)").font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 HStack {
                     // ⌘R comes from the Recording menu (one binding only).
                     Button(app.isRecording ? "Stop" : (app.countdown != nil ? "Cancel" : "Record")) { app.toggleRecording() }

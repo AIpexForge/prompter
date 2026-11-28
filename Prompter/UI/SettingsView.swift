@@ -1,3 +1,4 @@
+import PrompterCore
 import SwiftUI
 
 struct SettingsView: View {
@@ -27,6 +28,14 @@ struct SettingsView: View {
                 Slider(value: $s.cropOffset, in: -1...1) { Text("Vertical crop offset") }
                 Toggle("Stop recording at end of script", isOn: $s.stopAtEnd)
                 Toggle("Show preview after recording", isOn: $s.showPreviewAfterRecording)
+                Picker("Anti-flicker (room lights)", selection: $s.antiFlicker) {
+                    Text("Auto (by region)").tag(AntiFlickerSetting.auto)
+                    Text("60 Hz").tag(AntiFlickerSetting.hz60)
+                    Text("50 Hz").tag(AntiFlickerSetting.hz50)
+                }
+                .disabled(app.isRecording || app.countdown != nil)   // changing it rebuilds the camera input
+                Text("Sets the camera's frame rate so light flicker does not roll through the picture: 30 fps on 60 Hz mains (North America), 25 fps on 50 Hz. macOS gives apps no control over a camera's exposure time, so the frame rate is the only setting; the line under the camera picker shows what the camera reports.")
+                    .font(.caption).foregroundStyle(.secondary)
                 TextField("Save folder", text: $s.saveFolderPath)
             }
         }
@@ -35,5 +44,6 @@ struct SettingsView: View {
         .onChange(of: s.pauseAfter) { app.settingsChanged() }
         .onChange(of: s.silenceThresholdDBFS) { app.settingsChanged() }
         .onChange(of: s.wordsPerMinute) { app.settingsChanged() }
+        .onChange(of: s.antiFlicker) { app.antiFlickerChanged() }
     }
 }

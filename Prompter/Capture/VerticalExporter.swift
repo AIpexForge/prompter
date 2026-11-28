@@ -9,6 +9,7 @@ enum VerticalExporter {
         let asset = AVURLAsset(url: source)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw ExportError.noVideoTrack }
         let (natural, transform) = try await track.load(.naturalSize, .preferredTransform)
+        let sourceFps = (try? await track.load(.nominalFrameRate)).map { Double($0) } ?? 0
         let total = try await asset.load(.duration)
         let size = natural.applying(transform)
         let srcW = abs(size.width), srcH = abs(size.height)
@@ -29,7 +30,8 @@ enum VerticalExporter {
         instruction.layerInstructions = [layer]
         let composition = AVMutableVideoComposition()
         composition.renderSize = renderSize
-        composition.frameDuration = CMTime(value: 1, timescale: 30)
+        // The take's own frame rate (30, or 25 with the 50 Hz anti-flicker setting): no frames repeated or dropped.
+        composition.frameDuration = CMTime(value: 1, timescale: CMTimeScale(AntiFlicker.exportFrameRate(sourceFps: sourceFps)))
         composition.instructions = [instruction]
 
         guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHEVCHighestQuality)
