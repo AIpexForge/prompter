@@ -105,14 +105,28 @@ public struct FollowEngine: Sendable {
 
     public mutating func setManualPause(_ paused: Bool) { manualPause = paused }
 
-    public mutating func setMode(_ newMode: FollowMode) { mode = newMode; timedCarry = 0 }
+    /// Switching modes discards the words already heard, so speech from a non-voice period is never evidence.
+    public mutating func setMode(_ newMode: FollowMode) {
+        mode = newMode
+        timedCarry = 0
+        discardHeardTokens()
+    }
 
-    /// Moves the cursor by whole display words (negative = back). Used by scroll / arrow keys / timed mode.
+    /// Moves the cursor by `delta` words that carry spoken tokens (negative = back); punctuation-only words
+    /// such as "—" are stepped over and never counted. Clamped to the script. Used by scroll / arrow keys / timed mode.
     /// Words already heard stop counting as evidence, so the move sticks until George says something new.
     public mutating func moveWords(by delta: Int) {
-        let w = script.wordIndex(forTokenCursor: cursor)
-        let target = min(max(0, w + delta), script.words.count)
-        cursor = script.tokenCursor(forWord: target)
+        var w = script.wordIndex(forTokenCursor: cursor)
+        var remaining = abs(delta)
+        let step = delta < 0 ? -1 : 1
+        while remaining > 0 {
+            let next = w + step
+            if next < 0 { w = 0; break }
+            if next >= script.words.count { w = script.words.count; break }
+            w = next
+            if !script.words[w].spoken.isEmpty { remaining -= 1 }
+        }
+        cursor = script.tokenCursor(forWord: w)
         discardHeardTokens()
     }
 

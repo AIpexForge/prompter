@@ -166,6 +166,31 @@ final class FollowEngineTests: XCTestCase {
         e.audioLevel(dbfs: -20, at: 3.1); e.tick(at: 3.1)
         XCTAssertFalse(e.state.isPaused)
     }
+    func testMoveBackSkipsPunctuationOnlyWords() {
+        var e = FollowEngine(script: ScriptDocument(text: "One \u{2014} two"), mode: .manual)
+        e.moveWords(by: 1)
+        XCTAssertEqual(e.state.currentWord, 2)
+        e.moveWords(by: -1)
+        XCTAssertEqual(e.state.currentWord, 0)
+    }
+    func testMoveBackFromFinishedOverTrailingDash() {
+        var e = FollowEngine(script: ScriptDocument(text: "end \u{2014}"), mode: .manual)
+        e.moveWords(by: 1)
+        XCTAssertTrue(e.state.isFinished)
+        e.moveWords(by: -1)
+        XCTAssertEqual(e.state.currentWord, 0)
+    }
+    func testModeSwitchDiscardsHeardWords() {
+        var e = FollowEngine(script: doc, mode: .manual)
+        e.ingest(transcript: "today i want to show you how i built", epoch: 0, at: 1)
+        XCTAssertEqual(e.cursor, 0)          // manual mode does not advance
+        e.setMode(.voice)
+        e.ingest(transcript: "today i want to show you how i built", epoch: 0, at: 2)
+        XCTAssertEqual(e.cursor, 0)          // unchanged transcript adds nothing new
+        // Only the noise word is new evidence; the manual-period words must not count again.
+        e.ingest(transcript: "today i want to show you how i built zebra", epoch: 0, at: 2.5)
+        XCTAssertEqual(e.cursor, 0)
+    }
     func testEmptyAndPunctuationOnlyScriptsAreSafe() {
         var e = FollowEngine(script: ScriptDocument(text: ""))
         e.ingest(transcript: "hello there", epoch: 0, at: 1)
