@@ -14,7 +14,6 @@ final class AppState {
     @ObservationIgnored private var engine: FollowEngine
     @ObservationIgnored private var ticker: Timer?
     @ObservationIgnored private var hoverPaused = false
-    @ObservationIgnored private var manualPaused = false
     @ObservationIgnored private var stopAtEndScheduled = false
 
     private(set) var document: ScriptDocument
@@ -26,6 +25,7 @@ final class AppState {
     private(set) var banner: String?
     private(set) var lastSavedURL: URL?
     private(set) var isHoveringPanel = false
+    private(set) var isManuallyPaused = false
 
     init(settings: AppSettings = AppSettings()) {
         self.settings = settings
@@ -59,8 +59,8 @@ final class AppState {
         ticker = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                engine.tick(at: Date().timeIntervalSinceReferenceDate)
-                publish()
+                self.engine.tick(at: Date().timeIntervalSinceReferenceDate)
+                self.publish()
             }
         }
     }
@@ -83,6 +83,7 @@ final class AppState {
         settings.scriptText = text
         document = ScriptDocument(text: text)
         engine = FollowEngine(script: document, mode: settings.followMode, config: settings.followConfig)
+        engine.setManualPause(isManuallyPaused || hoverPaused)
         restartSpeechIfNeeded()
         publish()
     }
@@ -120,13 +121,13 @@ final class AppState {
         publish()
     }
 
-    func toggleManualPause() { manualPaused.toggle(); applyPause() }
+    func toggleManualPause() { isManuallyPaused.toggle(); applyPause() }
     func setHoveringPanel(_ hovering: Bool) {
         isHoveringPanel = hovering
         hoverPaused = hovering && settings.hoverPauses
         applyPause()
     }
-    private func applyPause() { engine.setManualPause(manualPaused || hoverPaused); publish() }
+    private func applyPause() { engine.setManualPause(isManuallyPaused || hoverPaused); publish() }
     func nudge(words: Int) { engine.moveWords(by: words); publish() }
     func resetScriptPosition() { engine.reset(); publish() }
 

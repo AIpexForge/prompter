@@ -160,7 +160,7 @@ struct PrompterToolbar: View {
     @Environment(AppState.self) private var app
     var body: some View {
         HStack(spacing: 8) {
-            Button { app.toggleManualPause() } label: { Image(systemName: app.followState.isPaused ? "play.fill" : "pause.fill") }
+            Button { app.toggleManualPause() } label: { Image(systemName: app.isManuallyPaused ? "play.fill" : "pause.fill") }
             Picker("", selection: Binding(get: { app.settings.followMode }, set: { app.setMode($0) })) {
                 Text("Voice").tag(FollowMode.voice); Text("Timed").tag(FollowMode.timed); Text("Manual").tag(FollowMode.manual)
             }.pickerStyle(.segmented).frame(width: 180)
