@@ -23,6 +23,7 @@ struct MainView: View {
                     Picker("Mic", selection: Binding(get: { app.settings.micID ?? "" }, set: { app.selectMic($0) })) {
                         ForEach(app.devices.mics) { Text($0.name).tag($0.id) }
                     }
+                    if let res = app.sourceResolution { Text("Source \(res)").font(.caption).foregroundStyle(.secondary) }
                 }
                 HStack {
                     Button(app.isRecording ? "Stop" : (app.countdown != nil ? "Cancel" : "Record")) { app.toggleRecording() }
@@ -42,7 +43,9 @@ struct MainView: View {
                 Text("Script").font(.headline)
                 TextEditor(text: $draft).font(.system(size: 14))
                     .onAppear { draft = app.settings.scriptText }
+                    .onChange(of: app.settings.scriptText) { _, new in if draft != new { draft = new } }
                     .onChange(of: draft) { _, new in
+                        if new == app.settings.scriptText { return }
                         Task { @MainActor in
                             try? await Task.sleep(for: .seconds(1))
                             if draft == new { app.setScript(new) }

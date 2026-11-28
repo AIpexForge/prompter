@@ -24,6 +24,7 @@ final class AppState {
     private(set) var audioLevelDBFS = -160.0
     private(set) var banner: String?
     private(set) var lastSavedURL: URL?
+    private(set) var sourceResolution: String?
     private(set) var isHoveringPanel = false
     private(set) var isManuallyPaused = false
 
@@ -61,6 +62,7 @@ final class AppState {
                 guard let self else { return }
                 self.engine.tick(at: Date().timeIntervalSinceReferenceDate)
                 self.publish()
+                let res = self.capture.chosenResolutionText; if res != self.sourceResolution { self.sourceResolution = res }
             }
         }
     }

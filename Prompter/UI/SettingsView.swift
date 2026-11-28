@@ -13,6 +13,8 @@ struct SettingsView: View {
                 Slider(value: $s.backgroundOpacity, in: 0.3...1) { Text("Background opacity") }
                 Stepper("Look-ahead words: \(s.lookAheadCount)", value: $s.lookAheadCount, in: 2...8)
                 Toggle("Hovering over the prompter pauses it", isOn: $s.hoverPauses)
+                Text("The prompter is hidden only from older screen recorders. On macOS 15 and later, QuickTime, screenshots, OBS and newer Zoom or Meet can still capture it.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Voice follow") {
                 Slider(value: $s.pauseAfter, in: 0.6...3, step: 0.1) { Text("Pause after \(s.pauseAfter, specifier: "%.1f") s") }

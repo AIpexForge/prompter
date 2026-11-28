@@ -33,6 +33,8 @@ final class CaptureController: NSObject, @unchecked Sendable {
     /// Dimensions of the format `selectBestFormat` chose at the last configure (nil if no camera).
     /// Compare a recorded file against this to detect a format reset.
     var chosenDimensions: CMVideoDimensions? { lock.withLock { _chosenDimensions } }
+    /// The chosen camera format as "3840×2160", for the UI (spec §7.3).
+    var chosenResolutionText: String? { chosenDimensions.map { "\($0.width)×\($0.height)" } }
 
     private func storeChosenDimensions(_ dims: CMVideoDimensions?) {
         lock.withLock { _chosenDimensions = dims }
@@ -137,6 +139,12 @@ final class CaptureController: NSObject, @unchecked Sendable {
                 if conn.isVideoMirroringSupported { conn.automaticallyAdjustsVideoMirroring = false; conn.isVideoMirrored = false }
             }
             session.commitConfiguration()
+            // The preview is mirrored like a selfie; the recording is not (spec §7.2). Preview connections are re-created
+            // whenever the inputs change, so set it on every configure.
+            for c in session.connections where c.videoPreviewLayer != nil && c.isVideoMirroringSupported {
+                c.automaticallyAdjustsVideoMirroring = false
+                c.isVideoMirrored = true
+            }
             if !session.isRunning { session.startRunning() }
         }
     }
