@@ -90,6 +90,16 @@ final class AlignerTests: XCTestCase {
         XCTAssertEqual(aligner.align(script: s, cursor: 2, hypothesis: tok("ship it every day"))?.cursor, 6)
         XCTAssertEqual(aligner.align(script: s, cursor: 8, hypothesis: tok("and ship it every day"))?.cursor, 13)
     }
+    func testLoneNextExpectedWordAdvances() {
+        // No context at all (script start, or after a manual move): the very next script word, heard alone, moves on.
+        XCTAssertEqual(aligner.align(script: script, cursor: 0, hypothesis: tok("today"))?.cursor, 1)
+        XCTAssertEqual(aligner.align(script: script, cursor: 1, hypothesis: tok("i"))?.cursor, 2)
+        // ...but only the expected word: a lone word further ahead, or an old token, does not.
+        XCTAssertNil(aligner.align(script: script, cursor: 0, hypothesis: tok("want")))
+        XCTAssertNil(aligner.align(script: script, cursor: 1, hypothesis: tok("i"), newTokens: 0))
+        // The newest token must be the expected word (not an older context token).
+        XCTAssertNil(aligner.align(script: script, cursor: 1, hypothesis: tok("i zebra"), newTokens: 1))
+    }
     func testCursorAtEndStaysPut() {
         let r = aligner.align(script: script, cursor: script.count, hypothesis: tok("no cloud at all"))
         XCTAssertEqual(r?.cursor ?? script.count, script.count)

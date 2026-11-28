@@ -29,7 +29,7 @@ struct MainView: View {
                     Button(app.isRecording ? "Stop" : (app.countdown != nil ? "Cancel" : "Record")) { app.toggleRecording() }
                         .keyboardShortcut("r").controlSize(.large).tint(app.isRecording ? .red : .accentColor)
                     if app.isRecording { RecordingBadge(since: app.recordingStartedAt).foregroundStyle(.primary) }
-                    LevelBeam(level: app.audioLevelDBFS).frame(height: 6)
+                    LevelBeam(monitor: app.level).frame(height: 6)
                     if app.lastSavedURL != nil { Button("Reveal Last Take") { app.revealLastTake() } }
                 }
                 if let banner = app.banner {

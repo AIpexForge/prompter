@@ -1,7 +1,7 @@
 {
   "name": "retake-and-rewrites (hand-written: shrinking partial, re-take, late result from a finished task)",
   "script": "Stop buying apps you can build yourself. This weekend I made a teleprompter that follows my voice. It runs on my Mac, costs nothing, and never touches the cloud.",
-  "maxLagWords": 2,
+  "maxLagWords": 0,
   "events": [
     {"t": 0.5, "epoch": 1, "text": "stop buying", "truth": 2},
     {"t": 0.9, "epoch": 1, "text": "stop buying apps you", "truth": 4},

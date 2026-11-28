@@ -77,7 +77,10 @@ public struct Aligner: Sendable {
                 let mc = matchCount[i][j]
                 let strong = sc >= config.minScore && mc >= 2
                 let single = i == n && sc >= config.minSingleScore && isUniqueLongMatch(h[i - 1], at: j - 1, in: s)
-                guard strong || single else { continue }
+                // The newest token is the very word expected next: a one-word step needs no second word, so a lone
+                // first word (script start, nothing heard before it) is not held back until the next word arrives.
+                let expected = i == n && newCursor == cursor + 1
+                guard strong || single || expected else { continue }
                 let jump = newCursor - cursor
                 if jump > config.bigJump && mc < 3 { continue }
                 // Going back (re-take) needs >= 3 consecutive matches ending at the candidate, all newly spoken.

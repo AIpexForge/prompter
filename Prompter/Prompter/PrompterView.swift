@@ -45,14 +45,15 @@ struct PrompterView: View {
         .overlay(alignment: .topLeading) {
             if app.isRecording { RecordingBadge(since: app.recordingStartedAt).padding(8) }
         }
-        .overlay(alignment: .bottom) { LevelBeam(level: app.audioLevelDBFS).frame(height: 3) }
+        .overlay(alignment: .bottom) { LevelBeam(monitor: app.level).frame(height: 3) }
         .onHover { app.setHoveringPanel($0) }
     }
 
-    /// Reading line: 30% down from the top of the panel (D10).
+    /// Reading line: 30% down from the top of the panel (D10). A short ease-out keeps the row change snappy; a new
+    /// scroll while one is still running retargets it instead of queueing behind it.
     private func scroll(_ proxy: ScrollViewProxy, to word: Int?) {
         guard let word else { return }
-        withAnimation(.easeOut(duration: 0.25)) {
+        withAnimation(.easeOut(duration: 0.18)) {
             proxy.scrollTo(WordAnchor(word: word), anchor: UnitPoint(x: 0.5, y: 0.3))
         }
     }
@@ -168,17 +169,6 @@ struct PrompterToolbar: View {
             Button { app.settings.fontSize = min(72, app.settings.fontSize + 2) } label: { Image(systemName: "textformat.size.larger") }
         }
         .buttonStyle(.borderless).padding(6).background(.ultraThinMaterial, in: Capsule()).padding(6)
-    }
-}
-
-/// Thin bar whose width follows the mic level (-60...0 dBFS).
-struct LevelBeam: View {
-    let level: Double
-    var body: some View {
-        GeometryReader { g in
-            Rectangle().fill(.green.opacity(0.8))
-                .frame(width: g.size.width * max(0, min(1, (level + 60) / 60)))
-        }
     }
 }
 

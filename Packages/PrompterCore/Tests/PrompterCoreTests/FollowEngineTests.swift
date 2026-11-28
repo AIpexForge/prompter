@@ -127,6 +127,17 @@ final class FollowEngineTests: XCTestCase {
         e.ingest(transcript: "today i want to show you how i built a free teleprompters for my", epoch: 0, at: 6)
         XCTAssertEqual(e.cursor, 14)   // new speech wins
     }
+    func testLoneFirstWordAdvancesAndANudgedCursorFollowsTheNextWord() {
+        var e = FollowEngine(script: doc)
+        e.ingest(transcript: "today", epoch: 0, at: 0.4)
+        XCTAssertEqual(e.cursor, 1)                    // no second word needed
+        e.ingest(transcript: "today i want to show you", epoch: 0, at: 1.5)
+        XCTAssertEqual(e.cursor, 6)
+        e.moveWords(by: 1)                             // nudge: heard words stop counting
+        XCTAssertEqual(e.cursor, 7)
+        e.ingest(transcript: "today i want to show you i", epoch: 0, at: 2)
+        XCTAssertEqual(e.cursor, 8)                    // the expected word "I", alone, moves on
+    }
     func testWordsSpokenWhilePausedCatchUpOnResume() {
         var e = FollowEngine(script: doc)
         e.ingest(transcript: "today i want", epoch: 0, at: 1)

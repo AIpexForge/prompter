@@ -25,7 +25,7 @@ final class FixtureReplayTests: XCTestCase {
         let dir = try XCTUnwrap(Bundle.module.url(forResource: "Fixtures", withExtension: nil))
         let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "json" }
-        XCTAssertFalse(files.isEmpty)
+        XCTAssertGreaterThanOrEqual(files.count, 3, "a fixture went missing")
         for file in files {
             let fx = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: file))
             let doc = ScriptDocument(text: fx.script)

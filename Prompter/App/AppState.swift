@@ -11,6 +11,8 @@ final class AppState {
     let permissions = Permissions()
     @ObservationIgnored let capture = CaptureController()
     @ObservationIgnored let speech = SpeechFollower()
+    /// Mic level for the meters. Not observed: level updates must not re-render the script (see LevelBeam).
+    @ObservationIgnored let level = LevelMonitor()
     @ObservationIgnored private var engine: FollowEngine
     @ObservationIgnored private var ticker: Timer?
     @ObservationIgnored private var hoverPaused = false
@@ -21,7 +23,6 @@ final class AppState {
     private(set) var isRecording = false
     private(set) var recordingStartedAt: Date?
     private(set) var countdown: Int?
-    private(set) var audioLevelDBFS = -160.0
     private(set) var banner: String?
     private(set) var lastSavedURL: URL?
     private(set) var sourceResolution: String?
@@ -54,11 +55,11 @@ final class AppState {
         }
         speech.onLevel = { [weak self] db, t in
             guard let self else { return }
-            audioLevelDBFS = db
+            level.push(dbfs: db, at: t)
             engine.audioLevel(dbfs: db, at: t)
         }
         speech.onGiveUp = { [weak self] msg in self?.banner = msg; self?.setMode(.timed) }
-        ticker = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+        let ticker = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.engine.tick(at: Date().timeIntervalSinceReferenceDate)
@@ -66,6 +67,9 @@ final class AppState {
                 let res = self.capture.chosenResolutionText; if res != self.sourceResolution { self.sourceResolution = res }
             }
         }
+        // Common modes: keeps ticking while a window is dragged or a menu is open (default mode would freeze it).
+        RunLoop.main.add(ticker, forMode: .common)
+        self.ticker = ticker
     }
 
     func start() async {

@@ -125,7 +125,13 @@ final class SpeechFollower: @unchecked Sendable {
             let text = result.bestTranscription.formattedString
             let t = Date().timeIntervalSinceReferenceDate
             let cb = onTranscript
-            Task { @MainActor in cb?(text, myEpoch, t) }
+            // The recognizer calls back on the main queue by default: deliver right away instead of queueing a
+            // second main-actor hop behind other work (each hop adds latency between a word and its highlight).
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { cb?(text, myEpoch, t) }
+            } else {
+                Task { @MainActor in cb?(text, myEpoch, t) }
+            }
             if result.isFinal { startEpoch() }
         } else if error != nil {
             let now = Date()

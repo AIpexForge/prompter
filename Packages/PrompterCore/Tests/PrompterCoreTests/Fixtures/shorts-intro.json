@@ -1,7 +1,7 @@
 {
   "name": "shorts-intro (hand-written: misrecognitions, filler word, epoch restart)",
   "script": "I built my own teleprompter in one weekend with Claude Code. It listens to me on device, follows my voice, and stops when I stop. Here is how it works.",
-  "maxLagWords": 2,
+  "maxLagWords": 0,
   "events": [
     {"t": 0.4, "epoch": 0, "text": "I", "truth": 1},
     {"t": 0.7, "epoch": 0, "text": "I built", "truth": 2},
