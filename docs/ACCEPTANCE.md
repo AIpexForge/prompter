@@ -3,7 +3,8 @@
 Manual run on George's Mac, about 15 minutes. Build and install first: `make test && make install`.
 
 - [ ] Permissions flow works; the pickers list the iPhone 17 Pro, the MacBook camera, the DJI Mic 3 and the built-in mic.
-- [ ] Unplug the DJI receiver during preview: the picker updates and nothing crashes.
+- [ ] Unplug the DJI receiver during preview: the picker updates and nothing crashes. During a take the camera and
+      mic pickers are greyed out.
 - [ ] 30 s take on iPhone + DJI: the file plays in QuickTime, audio is from the DJI, and the `-vertical.mov` is 1080x1920.
 - [ ] Speech follow on the sample script: the highlight tracks, a pause stops scrolling, a re-take jumps back.
 - [ ] Tracking latency: read the sample script at a normal pace. The highlighted word stays within about one word of
@@ -13,6 +14,9 @@ Manual run on George's Mac, about 15 minutes. Build and install first: `make tes
       The highlight walks through the last sentence and "— end —" appears. Repeat with a script whose last sentence
       is short ("... on any Mac. Try it.") and with one ending in hashtags and an emoji ("Follow for more! #shorts
       🚀"): both reach "— end —" after the last spoken word.
+- [ ] Going back: mid-script, pause about a second, then restart the sentence from its first word: the highlight jumps
+      back on the third restarted word. Press Cmd-0 and re-read at once: it follows from the top. Press ↑ and re-read
+      that line: it follows. (With `PROMPTER_DUMP_TRANSCRIPT=1`, note whether the transcript restarts after pauses.)
 - [ ] A script pasted as one paragraph scrolls row by row while reading.
 - [ ] With the iPhone as the camera and the DJI receiver plugged in, a fresh install (`defaults delete com.aipexforge.prompter`) picks the DJI Mic 3 as the mic.
 - [ ] Panel: default under the notch; stays on top of a full-screen app; shows on another Space.
