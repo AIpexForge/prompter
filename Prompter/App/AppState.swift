@@ -17,6 +17,7 @@ final class AppState {
     @ObservationIgnored private var ticker: Timer?
     @ObservationIgnored private var hoverPaused = false
     @ObservationIgnored private var stopAtEndScheduled = false
+    @ObservationIgnored private var countdownTask: Task<Void, Never>?
 
     private(set) var document: ScriptDocument
     private(set) var followState: FollowState
@@ -185,14 +186,16 @@ final class AppState {
         closePreview()   // never play a take back into the next one
         let n = settings.countdownSeconds
         guard n > 0 else { beginRecording(); return }
+        // One countdown at a time: Cancel then Record within a second must not leave the old loop running.
+        countdownTask?.cancel()
         countdown = n
-        Task { @MainActor in
+        countdownTask = Task { @MainActor in
             for remaining in stride(from: n, to: 0, by: -1) {
-                guard countdown != nil else { return }
+                guard !Task.isCancelled else { return }
                 countdown = remaining
                 try? await Task.sleep(for: .seconds(1))
             }
-            guard countdown != nil else { return }
+            guard !Task.isCancelled else { return }
             countdown = nil
             beginRecording()
         }
@@ -209,7 +212,7 @@ final class AppState {
     }
 
     func stopRecording() {
-        if countdown != nil { countdown = nil; return }
+        if countdown != nil { countdownTask?.cancel(); countdownTask = nil; countdown = nil; return }
         capture.stopRecording()
     }
 
@@ -245,7 +248,8 @@ final class AppState {
     /// The take (and its vertical copy, when one is made) is on disk: show the preview if the setting is on.
     private func takeIsReady(_ url: URL) {
         guard TakePreview.shouldAutoOpen(take: url, latestTake: lastSavedURL, enabled: settings.showPreviewAfterRecording,
-                                         busy: isRecording || countdown != nil) else { return }
+                                         busy: isRecording || countdown != nil, previewOpen: previewURL != nil)
+        else { return }
         playLastTake()
     }
 
@@ -266,6 +270,25 @@ final class AppState {
     }
 
     /// Shows the last take (and its vertical copy) in Finder.
+    /// Loads a .txt / .md script: UTF-8, else the encoding the file declares or Foundation detects. Says why if not.
+    func importScript(from url: URL) {
+        do {
+            let text: String
+            if let utf8 = try? String(contentsOf: url, encoding: .utf8) {
+                text = utf8
+            } else {
+                var encoding = String.Encoding.utf8
+                text = try String(contentsOf: url, usedEncoding: &encoding)
+            }
+            setScript(text)
+        } catch {
+            banner = "Couldn't import \(url.lastPathComponent): \(error.localizedDescription)"
+        }
+    }
+
+    /// Shows a message in the main window's banner.
+    func report(_ message: String) { banner = message }
+
     func revealLastTake() {
         guard let take = lastSavedURL else { return }
         NSWorkspace.shared.activateFileViewerSelecting([take] + (lastVerticalURL.map { [$0] } ?? []))

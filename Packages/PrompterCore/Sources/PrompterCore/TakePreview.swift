@@ -11,8 +11,9 @@ public enum TakePreview {
     }
 
     /// Open the preview by itself when "Show preview after recording" is on, nothing is recording or counting
-    /// down, and `take` is still the newest take (a slow export of an older take must not pop up later).
-    public static func shouldAutoOpen(take: URL, latestTake: URL?, enabled: Bool, busy: Bool) -> Bool {
-        enabled && !busy && take == latestTake
+    /// down, `take` is still the newest take (a slow export of an older take must not pop up later), and no preview
+    /// is open already (one George opened while the vertical copy was exporting is left playing).
+    public static func shouldAutoOpen(take: URL, latestTake: URL?, enabled: Bool, busy: Bool, previewOpen: Bool = false) -> Bool {
+        enabled && !busy && !previewOpen && take == latestTake
     }
 }

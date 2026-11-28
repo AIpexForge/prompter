@@ -22,6 +22,15 @@ public enum CropMath {
         return CropRect(x: x, y: ((height - h) / 2).rounded(.down), width: w, height: h)
     }
 
+    /// Where the 9:16 copy's crop falls on the live preview, as fractions of the preview width (x of the left edge,
+    /// width). The preview is selfie-mirrored while the recording is not, so a mirrored preview shows it flipped.
+    public static func previewGuide(sourceWidth: Double, sourceHeight: Double, offset: Double,
+                                    mirrored: Bool) -> (x: Double, width: Double) {
+        let crop = verticalCrop(width: sourceWidth, height: sourceHeight, offset: offset)
+        let x = crop.x / sourceWidth, w = crop.width / sourceWidth
+        return (mirrored ? 1 - x - w : x, w)
+    }
+
     /// Aspect-fill placement of `crop` in a `renderWidth`x`renderHeight` frame. Because the crop's width is
     /// rounded to whole pixels it is rarely exactly 9:16; filling (and trimming the overflow evenly) means the
     /// render frame is always covered, with no black line at an edge.

@@ -41,10 +41,12 @@ struct PrompterView: View {
                 .onChange(of: doc) { _, _ in scroll(proxy, to: state.currentWord) }
             }
             PanelGrip(visible: app.isHoveringPanel)   // drag to move; double-click snaps to the notch
-            PrompterToolbar().opacity(app.isHoveringPanel ? 1 : 0)
+            PrompterToolbar().padding(.top, 12).opacity(app.isHoveringPanel ? 1 : 0)   // below the grip strip
         }
         .overlay(alignment: .topLeading) {
-            if app.isRecording { RecordingBadge(since: app.recordingStartedAt).padding(8).allowsHitTesting(false) }
+            if app.isRecording {
+                RecordingBadge(since: app.recordingStartedAt).foregroundStyle(.white).padding(8).allowsHitTesting(false)
+            }
         }
         .overlay(alignment: .bottom) { LevelBeam(monitor: app.level).frame(height: 3) }
         .onHover { app.setHoveringPanel($0) }
@@ -153,7 +155,7 @@ struct RecordingBadge: View {
                 }
             }
         }
-        .font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(.white)
+        .font(.system(size: 13, weight: .semibold, design: .rounded))   // colour from the call site (panel vs window)
     }
 }
 

@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import PrompterCore
 import SwiftUI
 
 struct MainView: View {
@@ -10,7 +11,7 @@ struct MainView: View {
             VStack(spacing: 10) {
                 ZStack {
                     CameraPreview(session: app.capture.session).background(.black)
-                    VerticalGuide()
+                    VerticalGuide(offset: app.settings.cropOffset)
                     if let n = app.countdown {
                         Text("\(n)").font(.system(size: 120, weight: .bold, design: .rounded)).foregroundStyle(.white)
                     }
@@ -25,9 +26,12 @@ struct MainView: View {
                     }
                     if let res = app.sourceResolution { Text("Source \(res)").font(.caption).foregroundStyle(.secondary) }
                 }
+                // Switching devices rebuilds the session inputs, which would end a take in progress.
+                .disabled(app.isRecording || app.countdown != nil)
                 HStack {
+                    // ⌘R comes from the Recording menu (one binding only).
                     Button(app.isRecording ? "Stop" : (app.countdown != nil ? "Cancel" : "Record")) { app.toggleRecording() }
-                        .keyboardShortcut("r").controlSize(.large).tint(app.isRecording ? .red : .accentColor)
+                        .buttonStyle(.borderedProminent).controlSize(.large).tint(app.isRecording ? .red : .accentColor)
                     if app.isRecording { RecordingBadge(since: app.recordingStartedAt).foregroundStyle(.primary) }
                     LevelBeam(monitor: app.level).frame(height: 6)
                     if app.lastSavedURL != nil {
@@ -52,6 +56,7 @@ struct MainView: View {
                     .onChange(of: app.settings.scriptText) { _, new in if draft != new { draft = new } }
                     .onChange(of: draft) { _, new in
                         if new == app.settings.scriptText { return }
+                        app.settings.scriptText = new   // saved at once, so a quit right after typing keeps it
                         Task { @MainActor in
                             try? await Task.sleep(for: .seconds(1))
                             if draft == new { app.setScript(new) }
@@ -70,13 +75,16 @@ struct MainView: View {
     }
 }
 
-/// 9:16 framing guide over the 16:9 preview.
+/// 9:16 framing guide over the 16:9 preview, where the vertical copy's crop will be (follows the crop offset; the
+/// preview is mirrored, the recording is not).
 struct VerticalGuide: View {
+    let offset: Double
     var body: some View {
         GeometryReader { g in
-            let w = g.size.height * 9 / 16
+            let guide = CropMath.previewGuide(sourceWidth: 1920, sourceHeight: 1080, offset: offset, mirrored: true)
             Rectangle().stroke(.white.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [6, 4]))
-                .frame(width: w, height: g.size.height).position(x: g.size.width / 2, y: g.size.height / 2)
+                .frame(width: g.size.width * guide.width, height: g.size.height)
+                .position(x: g.size.width * (guide.x + guide.width / 2), y: g.size.height / 2)
         }
     }
 }

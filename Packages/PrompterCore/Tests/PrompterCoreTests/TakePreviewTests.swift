@@ -28,5 +28,7 @@ final class TakePreviewTests: XCTestCase {
         XCTAssertFalse(TakePreview.shouldAutoOpen(take: take, latestTake: take, enabled: true, busy: true))
         // A slow vertical export of an older take finished after a newer take was saved.
         XCTAssertFalse(TakePreview.shouldAutoOpen(take: older, latestTake: take, enabled: true, busy: false))
+        // George already opened the preview while the vertical copy was exporting: leave his player alone.
+        XCTAssertFalse(TakePreview.shouldAutoOpen(take: take, latestTake: take, enabled: true, busy: false, previewOpen: true))
     }
 }

@@ -35,6 +35,11 @@ final class PrompterPanel: NSPanel {
                 MainActor.assumeIsolated { self?.saveFrame() }
             }
         }
+        // constrainFrameRect no longer pulls the panel back: if its display goes away, put it under the notch.
+        _ = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                                   object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.rescueIfOffScreen() }
+        }
     }
 
     override var canBecomeKey: Bool { true }
@@ -68,6 +73,10 @@ final class PrompterPanel: NSPanel {
         } else {
             resetToNotch()
         }
+    }
+
+    private func rescueIfOffScreen() {
+        if PanelPlacement.save(frame, displays: Self.displays()) == nil { resetToNotch() }
     }
 
     private func saveFrame() {

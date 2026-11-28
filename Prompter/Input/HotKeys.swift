@@ -9,19 +9,25 @@ final class HotKeys {
     private var refs: [EventHotKeyRef?] = []
     private var installed = false
 
-    func register(id: UInt32, keyCode: Int, handler: @escaping @MainActor () -> Void) {
+    /// Returns false when macOS refused the shortcut (e.g. another app already registered it).
+    @discardableResult
+    func register(id: UInt32, keyCode: Int, handler: @escaping @MainActor () -> Void) -> Bool {
         installHandlerIfNeeded()
         Self.handlers[id] = handler
         var ref: EventHotKeyRef?
         let hotKeyID = EventHotKeyID(signature: OSType(0x5052_4D54), id: id) // 'PRMT'
         let mods = UInt32(controlKey | optionKey | cmdKey)
-        RegisterEventHotKey(UInt32(keyCode), mods, hotKeyID, GetApplicationEventTarget(), 0, &ref)
+        let status = RegisterEventHotKey(UInt32(keyCode), mods, hotKeyID, GetApplicationEventTarget(), 0, &ref)
         refs.append(ref)
+        return status == noErr
     }
 
-    func registerDefaults(record: @escaping @MainActor () -> Void, pause: @escaping @MainActor () -> Void) {
-        register(id: 1, keyCode: kVK_ANSI_R, handler: record)
-        register(id: 2, keyCode: kVK_ANSI_P, handler: pause)
+    /// Registers ⌃⌥⌘R and ⌃⌥⌘P; returns the ones that could not be registered.
+    func registerDefaults(record: @escaping @MainActor () -> Void, pause: @escaping @MainActor () -> Void) -> [String] {
+        var taken: [String] = []
+        if !register(id: 1, keyCode: kVK_ANSI_R, handler: record) { taken.append("⌃⌥⌘R") }
+        if !register(id: 2, keyCode: kVK_ANSI_P, handler: pause) { taken.append("⌃⌥⌘P") }
+        return taken
     }
 
     private func installHandlerIfNeeded() {

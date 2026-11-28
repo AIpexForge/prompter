@@ -42,10 +42,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let panel = PrompterPanel(rootView: PrompterView().environment(app))
         panel.orderFrontRegardless()
         self.panel = panel
-        hotKeys.registerDefaults(record: { [app] in app.toggleRecording() },
-                                 pause: { [app] in app.toggleManualPause() })
+        let taken = hotKeys.registerDefaults(record: { [app] in app.toggleRecording() },
+                                             pause: { [app] in app.toggleManualPause() })
+        if !taken.isEmpty {
+            app.report("The global shortcut \(taken.joined(separator: " and ")) is in use by another app, so it won't work.")
+        }
         installKeyMonitor()
     }
+
+    /// Permission changes made in System Settings show up when the user comes back.
+    func applicationDidBecomeActive(_ notification: Notification) { app.permissions.refresh() }
 
     /// Space / ↑ / ↓ (no modifiers) control the prompter from any Prompter window, except while typing in a text
     /// field or the script editor, so those keys still type normally there.
@@ -72,8 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func importScript() {
         let open = NSOpenPanel()
         open.allowedContentTypes = [.plainText, UTType(filenameExtension: "md") ?? .plainText]
-        guard open.runModal() == .OK, let url = open.url,
-              let text = try? String(contentsOf: url, encoding: .utf8) else { return }
-        app.setScript(text)
+        guard open.runModal() == .OK, let url = open.url else { return }
+        app.importScript(from: url)
     }
 }

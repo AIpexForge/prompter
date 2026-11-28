@@ -73,3 +73,22 @@ final class FlowMathTests: XCTestCase {
         XCTAssertEqual(FlowMath.place(widths: [], rowHeight: 20, maxWidth: 100, spacing: 10, lineSpacing: 5).height, 0)
     }
 }
+
+final class PreviewGuideTests: XCTestCase {
+    func testCentredGuideIsTheSameMirroredOrNot() {
+        let g = CropMath.previewGuide(sourceWidth: 1920, sourceHeight: 1080, offset: 0, mirrored: true)
+        XCTAssertEqual(g.x, 657.0 / 1920, accuracy: 1e-9)
+        XCTAssertEqual(g.width, 606.0 / 1920, accuracy: 1e-9)
+        let unmirrored = CropMath.previewGuide(sourceWidth: 1920, sourceHeight: 1080, offset: 0, mirrored: false)
+        XCTAssertEqual(unmirrored.x, g.x, accuracy: 1e-9)
+        XCTAssertEqual(unmirrored.width, g.width, accuracy: 1e-9)
+    }
+    func testOffsetMovesTheGuideAndAMirroredPreviewFlipsIt() {
+        // offset +1 crops the right edge of the recording; the selfie-mirrored preview shows that on its left.
+        let plain = CropMath.previewGuide(sourceWidth: 1920, sourceHeight: 1080, offset: 1, mirrored: false)
+        XCTAssertEqual(plain.x + plain.width, 1, accuracy: 1e-9)
+        let mirrored = CropMath.previewGuide(sourceWidth: 1920, sourceHeight: 1080, offset: 1, mirrored: true)
+        XCTAssertEqual(mirrored.x, 0, accuracy: 1e-9)
+        XCTAssertEqual(mirrored.width, plain.width, accuracy: 1e-9)
+    }
+}

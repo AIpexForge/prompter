@@ -1,12 +1,12 @@
 import SwiftUI
 
 /// Thin bar whose width follows the smoothed mic level (-60...0 dBFS), with a small peak-hold tick. It redraws
-/// itself at the display rate (up to 60 fps) from `LevelMonitor`, so mic buffers never re-render the views around it.
+/// itself on its own timeline (up to 30 fps) from `LevelMonitor`, so mic buffers never re-render the views around it.
 struct LevelBeam: View {
     let monitor: LevelMonitor
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
             let r = monitor.reading(at: context.date.timeIntervalSinceReferenceDate)
             GeometryReader { g in
                 ZStack(alignment: .leading) {
