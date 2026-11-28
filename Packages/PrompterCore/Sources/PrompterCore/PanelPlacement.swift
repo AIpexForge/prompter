@@ -1,3 +1,6 @@
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 import Foundation
 
 /// One display, as the panel code sees it (mirrors NSScreen). Frames are in AppKit global coordinates
