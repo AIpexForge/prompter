@@ -8,9 +8,28 @@ import Foundation
 final class SpeechFollower: @unchecked Sendable {
     enum Availability: Equatable { case ready, onDeviceUnavailable, notAuthorized }
 
-    var onTranscript: (@MainActor (String, Int, Double) -> Void)?
-    var onLevel: (@MainActor (Double, Double) -> Void)?
-    var onGiveUp: (@MainActor (String) -> Void)?
+    // Public callbacks and settings are lock-protected: they are set from main and read on the audio queue.
+    // Backing storage is only touched while `lock` is held. Never call a computed accessor under the lock.
+    var onTranscript: (@MainActor (String, Int, Double) -> Void)? {
+        get { lock.withLock { _onTranscript } }
+        set { lock.withLock { _onTranscript = newValue } }
+    }
+    var onLevel: (@MainActor (Double, Double) -> Void)? {
+        get { lock.withLock { _onLevel } }
+        set { lock.withLock { _onLevel = newValue } }
+    }
+    var onGiveUp: (@MainActor (String) -> Void)? {
+        get { lock.withLock { _onGiveUp } }
+        set { lock.withLock { _onGiveUp = newValue } }
+    }
+    var silenceThresholdDBFS: Double {
+        get { lock.withLock { _silenceThresholdDBFS } }
+        set { lock.withLock { _silenceThresholdDBFS = newValue } }
+    }
+    private var _onTranscript: (@MainActor (String, Int, Double) -> Void)?
+    private var _onLevel: (@MainActor (Double, Double) -> Void)?
+    private var _onGiveUp: (@MainActor (String) -> Void)?
+    private var _silenceThresholdDBFS = -45.0
 
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     private let lock = NSLock()
@@ -27,7 +46,6 @@ final class SpeechFollower: @unchecked Sendable {
     private var errorTimes: [Date] = []
     private let maxEpochSeconds = 50.0
     private let rotateOnSilence = 2.5
-    var silenceThresholdDBFS = -45.0
 
     var availability: Availability {
         guard SFSpeechRecognizer.authorizationStatus() == .authorized else { return .notAuthorized }
@@ -57,7 +75,9 @@ final class SpeechFollower: @unchecked Sendable {
         let db = Self.rmsDBFS(buffer)
         let now = Date()
         var shouldRotate = false
+        var cb: (@MainActor (Double, Double) -> Void)?
         lock.withLock {
+            cb = _onLevel
             guard running else { return }
             request?.appendAudioSampleBuffer(buffer)
             // Keep about 1 s of audio by duration: buffer sizes vary with the device and the converter.
@@ -66,13 +86,12 @@ final class SpeechFollower: @unchecked Sendable {
             while replay.count > 1, replaySeconds - Self.seconds(replay[0]) >= maxReplaySeconds {
                 replaySeconds -= Self.seconds(replay.removeFirst())
             }
-            if db >= silenceThresholdDBFS { lastLoud = now }
+            if db >= _silenceThresholdDBFS { lastLoud = now }
             let age = now.timeIntervalSince(epochStart)
             let quietFor = now.timeIntervalSince(lastLoud)
             shouldRotate = age >= maxEpochSeconds || (age > 10 && quietFor >= rotateOnSilence)
         }
         let t = now.timeIntervalSinceReferenceDate
-        let cb = onLevel
         Task { @MainActor in cb?(db, t) }
         if shouldRotate { startEpoch() }
     }
@@ -134,7 +153,7 @@ final class SpeechFollower: @unchecked Sendable {
         guard let block = CMSampleBufferGetDataBuffer(buffer) else { return -160 }
         var length = 0
         var pointer: UnsafeMutablePointer<CChar>?
-        guard CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length,
+        guard CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: &length, totalLengthOut: nil,
                                           dataPointerOut: &pointer) == kCMBlockBufferNoErr, let pointer, length >= 4
         else { return -160 }
         let count = length / MemoryLayout<Float>.size
