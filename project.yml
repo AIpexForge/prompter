@@ -1,0 +1,62 @@
+name: Prompter
+options:
+  bundleIdPrefix: com.aipexforge
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+packages:
+  PrompterCore:
+    path: Packages/PrompterCore
+targets:
+  Prompter:
+    type: application
+    platform: macOS
+    sources: [Prompter]
+    dependencies:
+      - package: PrompterCore
+    info:
+      path: Prompter/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: Prompter
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSMinimumSystemVersion: "15.0"
+        LSApplicationCategoryType: public.app-category.video
+        NSCameraUsageDescription: Prompter records video from the camera you choose.
+        NSMicrophoneUsageDescription: Prompter records audio and follows your voice to scroll your script.
+        NSSpeechRecognitionUsageDescription: Prompter uses on-device speech recognition to follow your script. Audio never leaves your Mac.
+        NSCameraUseContinuityCameraDeviceType: true
+    entitlements:
+      path: Prompter/Resources/Prompter.entitlements
+      properties:
+        com.apple.security.device.camera: true
+        com.apple.security.device.audio-input: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.aipexforge.prompter
+        SWIFT_VERSION: "6.0"
+        ARCHS: arm64
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Automatic
+        MACOSX_DEPLOYMENT_TARGET: "15.0"
+  PrompterTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [PrompterTests]
+    dependencies:
+      - target: Prompter
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Prompter:
+    build:
+      targets:
+        Prompter: all
+        PrompterTests: [test]
+    test:
+      targets: [PrompterTests]
