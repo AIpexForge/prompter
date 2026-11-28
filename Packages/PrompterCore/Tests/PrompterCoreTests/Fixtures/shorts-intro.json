@@ -1,0 +1,23 @@
+{
+  "name": "shorts-intro (hand-written: misrecognitions, filler word, epoch restart)",
+  "script": "I built my own teleprompter in one weekend with Claude Code. It listens to me on device, follows my voice, and stops when I stop. Here is how it works.",
+  "maxLagWords": 2,
+  "events": [
+    {"t": 0.4, "epoch": 0, "text": "I", "truth": 1},
+    {"t": 0.7, "epoch": 0, "text": "I built", "truth": 2},
+    {"t": 1.0, "epoch": 0, "text": "I built my own", "truth": 4},
+    {"t": 1.4, "epoch": 0, "text": "I built my own teleprompters", "truth": 5},
+    {"t": 1.8, "epoch": 0, "text": "I built my own teleprompter in one", "truth": 7},
+    {"t": 2.2, "epoch": 0, "text": "I built my own teleprompter in one weekend with", "truth": 9},
+    {"t": 2.7, "epoch": 0, "text": "I built my own teleprompter in one weekend with cloud code", "truth": 11},
+    {"t": 4.5, "epoch": 1, "text": "it", "truth": 12},
+    {"t": 4.8, "epoch": 1, "text": "it listens to", "truth": 14},
+    {"t": 5.2, "epoch": 1, "text": "it listens to me on device", "truth": 17},
+    {"t": 5.8, "epoch": 1, "text": "it listens to me on device follows my", "truth": 19},
+    {"t": 6.4, "epoch": 1, "text": "it listens to me on device follows my voice and stops", "truth": 22},
+    {"t": 7.0, "epoch": 1, "text": "it listens to me on device follows my voice and stops when I stop", "truth": 25},
+    {"t": 8.0, "epoch": 1, "text": "it listens to me on device follows my voice and stops when I stop um", "truth": 25},
+    {"t": 8.6, "epoch": 1, "text": "it listens to me on device follows my voice and stops when I stop um here is how", "truth": 28},
+    {"t": 9.2, "epoch": 1, "text": "it listens to me on device follows my voice and stops when I stop um here is how it works", "truth": 30}
+  ]
+}
