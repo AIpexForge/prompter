@@ -40,6 +40,10 @@ public struct FollowEngine: Sendable {
     /// Leading tokens of the current epoch already used as evidence (a high-water mark; rewrites never lower it).
     private var consumed = 0
     private var previousTail: [String] = []
+    /// Where speech last moved the cursor, and the words heard up to there. Manual moves change neither, so a
+    /// rewrite of words already heard can never undo a nudge.
+    private var heardCursor = 0
+    private var heardTail: [String] = []
     private var lastTokenTime = -Double.infinity
     private var lastLoudTime = -Double.infinity
     private var lastLevelTime = -Double.infinity
@@ -73,14 +77,34 @@ public struct FollowEngine: Sendable {
         epochTokens = tokens
         if grew { lastTokenTime = time; lastLoudTime = max(lastLoudTime, time) }
         guard mode == .voice, !manualPause else { return }
-        // Only tokens past the high-water mark are evidence; a shrunk or rewritten partial adds none.
+        let window = config.aligner.hypothesisWindow
         let fresh = tokens.count - consumed
-        guard fresh > 0 else { return }
-        let hypothesis = Array((previousTail + tokens).suffix(config.aligner.hypothesisWindow))
-        if let r = aligner.align(script: script.tokens, cursor: cursor, hypothesis: hypothesis, newTokens: fresh) {
-            cursor = r.cursor
-            consumed = tokens.count - r.unusedTail
+        if fresh > 0 {
+            // Only tokens past the high-water mark are evidence; older ones only give context.
+            let hypothesis = Array((previousTail + tokens).suffix(window))
+            if let r = aligner.align(script: script.tokens, cursor: cursor, hypothesis: hypothesis, newTokens: fresh) {
+                follow(r, tokens: tokens)
+            }
+        } else {
+            // Not past the mark: usually a shrunk or rewritten partial, which adds no evidence. But on-device
+            // recognition can also start a new transcript after a pause while the same task runs on. Read it as new
+            // speech after the words heard last: if that carries the cursor forward past the furthest point speech
+            // has reached, the transcript restarted, and its tokens are the new evidence (as in a new epoch).
+            // Rewrites of words already heard land at or before that point, so they still change nothing.
+            let hypothesis = Array((heardTail + tokens).suffix(window))
+            if let r = aligner.align(script: script.tokens, cursor: cursor, hypothesis: hypothesis, newTokens: tokens.count),
+               r.cursor > max(cursor, heardCursor) {
+                previousTail = heardTail
+                follow(r, tokens: tokens)
+            }
         }
+    }
+
+    private mutating func follow(_ r: Aligner.Result, tokens: [String]) {
+        cursor = r.cursor
+        consumed = tokens.count - r.unusedTail
+        heardCursor = r.cursor
+        heardTail = Array((previousTail + tokens).suffix(config.aligner.hypothesisWindow))
     }
 
     /// Current input level in dBFS (e.g. RMS of the latest buffer).

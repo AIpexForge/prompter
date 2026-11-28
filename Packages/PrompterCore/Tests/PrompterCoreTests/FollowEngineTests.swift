@@ -138,6 +138,51 @@ final class FollowEngineTests: XCTestCase {
         e.ingest(transcript: "today i want to show you i", epoch: 0, at: 2)
         XCTAssertEqual(e.cursor, 8)                    // the expected word "I", alone, moves on
     }
+    // On-device recognition can start a fresh transcript after a pause while the same task runs on. The new,
+    // shorter transcript is new speech, not a rewrite below the high-water mark (the "last sentence never moved" bug).
+    let fullScript = ScriptDocument(text: "I built my own teleprompter in one weekend with Claude Code. It listens to me on device, "
+                                    + "follows my voice, and stops when I stop. Here is how it works.")
+    func testTranscriptRestartedAfterAPauseKeepsFollowingToTheEnd() {
+        var e = FollowEngine(script: fullScript)
+        e.ingest(transcript: "I built my own teleprompter in one weekend with Claude code it listens to me on device "
+                 + "follows my voice and stops when I stop", epoch: 0, at: 7)
+        XCTAssertEqual(e.state.currentWord, 25)             // "Here"
+        e.ingest(transcript: "here", epoch: 0, at: 8.5)     // same task, transcript started over
+        XCTAssertEqual(e.state.currentWord, 26)
+        e.ingest(transcript: "here is how", epoch: 0, at: 8.9)
+        XCTAssertEqual(e.state.currentWord, 28)
+        e.ingest(transcript: "here is how it works", epoch: 0, at: 9.3)
+        XCTAssertTrue(e.state.isFinished)
+    }
+    func testShortLastSentenceAfterARestartFinishes() {
+        var e = FollowEngine(script: ScriptDocument(text: "This is the whole trick, and it works on any Mac. Try it."))
+        e.ingest(transcript: "this is the whole trick and it works on any Mac", epoch: 0, at: 4)
+        XCTAssertEqual(e.state.currentWord, 11)             // "Try"
+        e.ingest(transcript: "try", epoch: 0, at: 5.5)
+        XCTAssertEqual(e.state.currentWord, 12)
+        e.ingest(transcript: "try it", epoch: 0, at: 5.8)
+        XCTAssertTrue(e.state.isFinished)
+    }
+    func testRestartThatBeginsWithTheOldFirstWordIsStillNewSpeech() {
+        var e = FollowEngine(script: ScriptDocument(text: "I built it in a weekend. I made it free for everyone."))
+        e.ingest(transcript: "i built it in a weekend", epoch: 0, at: 3)
+        XCTAssertEqual(e.cursor, 6)
+        e.ingest(transcript: "i", epoch: 0, at: 4.5)
+        XCTAssertEqual(e.cursor, 7)
+        e.ingest(transcript: "i made it free", epoch: 0, at: 5)
+        XCTAssertEqual(e.cursor, 10)
+    }
+    func testShrunkRewriteNeitherUndoesANudgeNorCountsAsARestart() {
+        var e = FollowEngine(script: doc)
+        e.ingest(transcript: "today i want to show you how i built a free teleprompter", epoch: 0, at: 5)
+        XCTAssertEqual(e.cursor, 12)
+        e.moveWords(by: -5)
+        XCTAssertEqual(e.cursor, 7)
+        e.ingest(transcript: "today i want to show you how i built a free", epoch: 0, at: 5.2)
+        XCTAssertEqual(e.cursor, 7)    // old words, already heard: the nudge sticks
+        e.ingest(transcript: "um", epoch: 0, at: 6)
+        XCTAssertEqual(e.cursor, 7)    // a restarted transcript that matches nothing moves nothing
+    }
     func testWordsSpokenWhilePausedCatchUpOnResume() {
         var e = FollowEngine(script: doc)
         e.ingest(transcript: "today i want", epoch: 0, at: 1)

@@ -27,4 +27,9 @@ final class ScriptDocumentTests: XCTestCase {
         XCTAssertEqual(ScriptDocument(text: "**bold**,").words.map(\.display), ["bold,"])
         XCTAssertEqual(ScriptDocument(text: "_it_").words.map(\.display), ["it"])
     }
+    func testHashtagsAndEmojiAreShownButNotSpoken() {
+        let d = ScriptDocument(text: "Follow for more! #shorts #buildinpublic \u{1F680} #1 tip")
+        XCTAssertEqual(d.words.map(\.display), ["Follow", "for", "more!", "#shorts", "#buildinpublic", "\u{1F680}", "#1", "tip"])
+        XCTAssertEqual(d.tokens, ["follow", "for", "more", "one", "tip"])   // "#1" is read as "one"
+    }
 }

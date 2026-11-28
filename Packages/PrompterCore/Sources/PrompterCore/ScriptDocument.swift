@@ -23,7 +23,8 @@ public struct ScriptDocument: Equatable, Sendable {
         for (lineIndex, line) in cleaned.components(separatedBy: .newlines).enumerated() {
             for raw in line.split(whereSeparator: { $0 == " " || $0 == "\t" }) {
                 let display = String(raw)
-                let spoken = Normalizer.tokens(for: display)
+                // A hashtag ("#shorts") is for the video description, not read out: shown, never matched.
+                let spoken = ScriptDocument.isHashtag(display) ? [] : Normalizer.tokens(for: display)
                 words.append(ScriptWord(display: display, spoken: spoken, lineIndex: lineIndex))
                 for t in spoken { tokens.append(t); tokenWord.append(words.count - 1) }
             }
@@ -31,6 +32,12 @@ public struct ScriptDocument: Equatable, Sendable {
         self.words = words
         self.tokens = tokens
         self.tokenWord = tokenWord
+    }
+
+    /// "#" followed by a letter. "#1" is not a hashtag (it reads as "one").
+    static func isHashtag(_ word: String) -> Bool {
+        guard word.hasPrefix("#"), let second = word.dropFirst().first else { return false }
+        return second.isLetter
     }
 
     /// Removes common Markdown syntax: heading hashes, list bullets, emphasis markers, links -> text, code ticks.
