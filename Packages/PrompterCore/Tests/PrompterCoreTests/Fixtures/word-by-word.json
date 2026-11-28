@@ -1,0 +1,25 @@
+{
+  "name": "word-by-word (hand-written: every partial adds one word, incl. a lone first word and short words)",
+  "script": "So here is the plan. I am going to show you how it works, then we try it.",
+  "maxLagWords": 0,
+  "events": [
+    {"t": 0.3, "epoch": 1, "text": "so", "truth": 1},
+    {"t": 0.6, "epoch": 1, "text": "so here", "truth": 2},
+    {"t": 0.9, "epoch": 1, "text": "so here is", "truth": 3},
+    {"t": 1.2, "epoch": 1, "text": "so here is the", "truth": 4},
+    {"t": 1.5, "epoch": 1, "text": "so here is the plan", "truth": 5},
+    {"t": 4.6, "epoch": 2, "text": "i", "truth": 6},
+    {"t": 4.9, "epoch": 2, "text": "i am", "truth": 7},
+    {"t": 5.2, "epoch": 2, "text": "i am going", "truth": 8},
+    {"t": 5.5, "epoch": 2, "text": "i am going to", "truth": 9},
+    {"t": 5.8, "epoch": 2, "text": "i am going to show", "truth": 10},
+    {"t": 6.1, "epoch": 2, "text": "i am going to show you", "truth": 11},
+    {"t": 6.4, "epoch": 2, "text": "i am going to show you how", "truth": 12},
+    {"t": 6.7, "epoch": 2, "text": "i am going to show you how it", "truth": 13},
+    {"t": 7.0, "epoch": 2, "text": "i am going to show you how it works", "truth": 14},
+    {"t": 7.3, "epoch": 2, "text": "i am going to show you how it works then", "truth": 15},
+    {"t": 7.6, "epoch": 2, "text": "i am going to show you how it works then we", "truth": 16},
+    {"t": 7.9, "epoch": 2, "text": "i am going to show you how it works then we try", "truth": 17},
+    {"t": 8.2, "epoch": 2, "text": "i am going to show you how it works then we try it", "truth": 18}
+  ]
+}

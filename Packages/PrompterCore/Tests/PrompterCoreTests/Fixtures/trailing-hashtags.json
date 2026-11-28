@@ -1,0 +1,11 @@
+{
+  "name": "trailing-hashtags (hand-written: hashtags, emoji and a dash after the last spoken word)",
+  "script": "Ship it today. Follow for more! #shorts #buildinpublic 🚀 —",
+  "maxLagWords": 0,
+  "events": [
+    {"t": 0.4, "epoch": 1, "text": "ship it", "truth": 2},
+    {"t": 0.8, "epoch": 1, "text": "ship it today", "truth": 3},
+    {"t": 1.6, "epoch": 1, "text": "ship it today follow for", "truth": 5},
+    {"t": 1.9, "epoch": 1, "text": "ship it today follow for more", "truth": 10}
+  ]
+}

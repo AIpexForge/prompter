@@ -4,3 +4,8 @@ DerivedData/
 *.xcuserstate
 xcuserdata/
 /dist/
+
+Prompter.xcodeproj/
+Config/Local.xcconfig
+Prompter/Resources/Info.plist
+Prompter/Resources/Prompter.entitlements

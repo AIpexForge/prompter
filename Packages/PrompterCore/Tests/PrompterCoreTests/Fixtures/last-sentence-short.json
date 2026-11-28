@@ -1,0 +1,13 @@
+{
+  "name": "last-sentence-short (hand-written: the recognizer starts a new transcript after a pause in the same task; short final sentence)",
+  "script": "This is the whole trick, and it works on any Mac. Try it.",
+  "maxLagWords": 0,
+  "events": [
+    {"t": 0.4, "epoch": 1, "text": "this is", "truth": 2},
+    {"t": 0.9, "epoch": 1, "text": "this is the whole trick", "truth": 5},
+    {"t": 1.5, "epoch": 1, "text": "this is the whole trick and it works", "truth": 8},
+    {"t": 2.1, "epoch": 1, "text": "this is the whole trick and it works on any Mac", "truth": 11},
+    {"t": 3.6, "epoch": 1, "text": "try", "truth": 12},
+    {"t": 3.9, "epoch": 1, "text": "try it", "truth": 13}
+  ]
+}

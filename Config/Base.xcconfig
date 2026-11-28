@@ -1,0 +1,7 @@
+// Shared build settings. George's team ID lives in the git-ignored Local.xcconfig, one line:
+//   DEVELOPMENT_TEAM = <the 10-character team ID>
+// Without that file `make build` and `make test` stop with a signing error. Use `make adhoc` and
+// `make adhoc-test` instead; they sign ad hoc ("Sign to Run Locally").
+CODE_SIGN_IDENTITY = Apple Development
+CODE_SIGN_IDENTITY[sdk=macosx*] = Apple Development
+#include? "Local.xcconfig"
