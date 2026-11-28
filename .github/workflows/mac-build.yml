@@ -1,0 +1,14 @@
+name: mac-build (manual only)
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: make adhoc
+      - run: make adhoc-test

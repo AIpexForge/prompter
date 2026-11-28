@@ -47,6 +47,7 @@ final class AppState {
         }
         capture.onError = { [weak self] msg in MainActor.assumeIsolated { self?.banner = msg } }
         speech.onTranscript = { [weak self] text, epoch, t in
+            TranscriptDump.append(t: t, epoch: epoch, text: text)
             guard let self else { return }
             engine.ingest(transcript: text, epoch: epoch, at: t)
             publish()
@@ -225,4 +226,27 @@ final class AppState {
 
     func revealLastTake() { if let u = lastSavedURL { NSWorkspace.shared.activateFileViewerSelecting([u]) } }
     func dismissBanner() { banner = nil }
+}
+
+/// Debug aid for building replay fixtures. When the app is started with PROMPTER_DUMP_TRANSCRIPT=1 it appends
+/// one JSON line {t, epoch, text} per partial result to ~/Movies/Prompter/transcript-<start time>.jsonl.
+enum TranscriptDump {
+    static let url: URL? = ProcessInfo.processInfo.environment["PROMPTER_DUMP_TRANSCRIPT"] == "1"
+        ? FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Movies/Prompter/transcript-\(Int(Date().timeIntervalSince1970)).jsonl")
+        : nil
+
+    static func append(t: Double, epoch: Int, text: String) {
+        guard let url, var line = try? JSONSerialization.data(withJSONObject: ["t": t, "epoch": epoch, "text": text])
+        else { return }
+        line.append(contentsOf: Data("\n".utf8))
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let handle = try? FileHandle(forWritingTo: url) {
+            defer { try? handle.close() }
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: line)
+        } else {
+            try? line.write(to: url)
+        }
+    }
 }
