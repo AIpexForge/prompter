@@ -25,6 +25,10 @@ final class AppState {
     private(set) var countdown: Int?
     private(set) var banner: String?
     private(set) var lastSavedURL: URL?
+    /// The finished 9:16 copy of `lastSavedURL` (nil while it is exporting, if it failed, or when none is made).
+    @ObservationIgnored private var lastVerticalURL: URL?
+    /// The file the take preview is playing; nil when the preview is closed.
+    private(set) var previewURL: URL?
     private(set) var sourceResolution: String?
     private(set) var isHoveringPanel = false
     private(set) var isManuallyPaused = false
@@ -90,7 +94,7 @@ final class AppState {
         settings.scriptText = text
         document = ScriptDocument(text: text)
         engine = FollowEngine(script: document, mode: settings.followMode, config: settings.followConfig)
-        engine.setManualPause(isManuallyPaused || hoverPaused)
+        engine.setManualPause(isManuallyPaused || hoverPaused || previewURL != nil)
         restartSpeechIfNeeded()
         publish()
     }
@@ -134,7 +138,8 @@ final class AppState {
         hoverPaused = hovering && settings.hoverPauses
         applyPause()
     }
-    private func applyPause() { engine.setManualPause(isManuallyPaused || hoverPaused); publish() }
+    /// While a take plays back its audio reaches the mic, so following waits too.
+    private func applyPause() { engine.setManualPause(isManuallyPaused || hoverPaused || previewURL != nil); publish() }
     func nudge(words: Int) { engine.moveWords(by: words); publish() }
     func resetScriptPosition() { engine.reset(); publish() }
 
@@ -177,6 +182,7 @@ final class AppState {
     func toggleRecording() { isRecording || countdown != nil ? stopRecording() : startCountdown() }
 
     private func startCountdown() {
+        closePreview()   // never play a take back into the next one
         let n = settings.countdownSeconds
         guard n > 0 else { beginRecording(); return }
         countdown = n
@@ -212,23 +218,58 @@ final class AppState {
         recordingStartedAt = nil
         if let error, !kept { banner = "Recording failed: \(error.localizedDescription)"; return }
         lastSavedURL = url
+        lastVerticalURL = nil
         // A take cut short (disk full, device lost) is kept when playable, and the banner says why it stopped.
         let note = error.map { " (stopped early: \($0.localizedDescription))" } ?? ""
         banner = "Saved \(url.lastPathComponent)\(note)"
-        guard settings.makeVerticalCopy else { return }
-        let dest = url.deletingPathExtension().path + "-vertical.mov"
+        guard settings.makeVerticalCopy else { takeIsReady(url); return }
+        let dest = FileNaming.verticalURL(for: url)
         let offset = settings.cropOffset
         Task { @MainActor in
             do {
-                try await VerticalExporter.export(source: url, to: URL(fileURLWithPath: dest), offset: offset)
-                banner = "Saved \(url.lastPathComponent) + vertical copy\(note)"
+                try await VerticalExporter.export(source: url, to: dest, offset: offset)
+                // A newer take may have been saved meanwhile: its state and banner win.
+                if url == lastSavedURL {
+                    lastVerticalURL = dest
+                    banner = "Saved \(url.lastPathComponent) + vertical copy\(note)"
+                }
             } catch {
-                banner = "Saved \(url.lastPathComponent)\(note); vertical copy failed: \(error.localizedDescription)"
+                if url == lastSavedURL {
+                    banner = "Saved \(url.lastPathComponent)\(note); vertical copy failed: \(error.localizedDescription)"
+                }
             }
+            takeIsReady(url)
         }
     }
 
-    func revealLastTake() { if let u = lastSavedURL { NSWorkspace.shared.activateFileViewerSelecting([u]) } }
+    /// The take (and its vertical copy, when one is made) is on disk: show the preview if the setting is on.
+    private func takeIsReady(_ url: URL) {
+        guard TakePreview.shouldAutoOpen(take: url, latestTake: lastSavedURL, enabled: settings.showPreviewAfterRecording,
+                                         busy: isRecording || countdown != nil) else { return }
+        playLastTake()
+    }
+
+    // MARK: Take preview
+
+    /// Plays the last take in the app: its vertical copy once that is finished, else the original.
+    func playLastTake() {
+        guard let take = lastSavedURL else { return }
+        previewURL = TakePreview.fileToPlay(take: take, finishedVertical: lastVerticalURL)
+        applyPause()
+    }
+
+    func closePreview() {
+        guard previewURL != nil else { return }
+        previewURL = nil
+        engine.discardHeardSpeech()   // the mic heard the playback: those words are not George reading
+        applyPause()
+    }
+
+    /// Shows the last take (and its vertical copy) in Finder.
+    func revealLastTake() {
+        guard let take = lastSavedURL else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([take] + (lastVerticalURL.map { [$0] } ?? []))
+    }
     func dismissBanner() { banner = nil }
 }
 

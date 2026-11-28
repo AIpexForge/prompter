@@ -26,6 +26,7 @@ struct SettingsView: View {
                 Toggle("Make 9:16 vertical copy", isOn: $s.makeVerticalCopy)
                 Slider(value: $s.cropOffset, in: -1...1) { Text("Vertical crop offset") }
                 Toggle("Stop recording at end of script", isOn: $s.stopAtEnd)
+                Toggle("Show preview after recording", isOn: $s.showPreviewAfterRecording)
                 TextField("Save folder", text: $s.saveFolderPath)
             }
         }

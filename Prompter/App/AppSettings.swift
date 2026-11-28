@@ -22,6 +22,7 @@ final class AppSettings {
     var cropOffset: Double { didSet { defaults.set(cropOffset, forKey: "cropOffset") } }
     var hoverPauses: Bool { didSet { defaults.set(hoverPauses, forKey: "hoverPauses") } }
     var stopAtEnd: Bool { didSet { defaults.set(stopAtEnd, forKey: "stopAtEnd") } }
+    var showPreviewAfterRecording: Bool { didSet { defaults.set(showPreviewAfterRecording, forKey: "showPreviewAfterRecording") } }
     var followMode: FollowMode { didSet { defaults.set(followMode.rawValue, forKey: "followMode") } }
     var wordsPerMinute: Double { didSet { defaults.set(wordsPerMinute, forKey: "wordsPerMinute") } }
     var saveFolderPath: String { didSet { defaults.set(saveFolderPath, forKey: "saveFolderPath") } }
@@ -49,6 +50,7 @@ final class AppSettings {
         cropOffset = defaults.object(forKey: "cropOffset") as? Double ?? 0
         hoverPauses = defaults.object(forKey: "hoverPauses") as? Bool ?? true
         stopAtEnd = defaults.object(forKey: "stopAtEnd") as? Bool ?? false
+        showPreviewAfterRecording = defaults.object(forKey: "showPreviewAfterRecording") as? Bool ?? true
         followMode = FollowMode(rawValue: defaults.string(forKey: "followMode") ?? "") ?? .voice
         wordsPerMinute = defaults.object(forKey: "wordsPerMinute") as? Double ?? 150
         saveFolderPath = defaults.string(forKey: "saveFolderPath")

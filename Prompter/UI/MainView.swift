@@ -30,7 +30,13 @@ struct MainView: View {
                         .keyboardShortcut("r").controlSize(.large).tint(app.isRecording ? .red : .accentColor)
                     if app.isRecording { RecordingBadge(since: app.recordingStartedAt).foregroundStyle(.primary) }
                     LevelBeam(monitor: app.level).frame(height: 6)
-                    if app.lastSavedURL != nil { Button("Reveal Last Take") { app.revealLastTake() } }
+                    if app.lastSavedURL != nil {
+                        Button { app.playLastTake() } label: { Label("Play Last Take", systemImage: "play.circle") }
+                            .buttonStyle(.bordered).controlSize(.large)
+                            .help("Play the last recording (vertical copy if available)")
+                        Button("Reveal in Finder") { app.revealLastTake() }
+                            .help("Show the last take in Finder")
+                    }
                 }
                 if let banner = app.banner {
                     HStack { Text(banner).font(.callout); Spacer(); Button("✕") { app.dismissBanner() }.buttonStyle(.borderless) }
@@ -53,6 +59,13 @@ struct MainView: View {
                     }
             }
             .padding().frame(minWidth: 280)
+        }
+        .sheet(isPresented: Binding(get: { app.previewURL != nil }, set: { if !$0 { app.closePreview() } })) {
+            if let url = app.previewURL {
+                // A new identity per file: a newer take gets a fresh player, and the old one is torn down.
+                TakePreviewSheet(url: url, onClose: { app.closePreview() }, onReveal: { app.revealLastTake() })
+                    .id(url)
+            }
         }
     }
 }

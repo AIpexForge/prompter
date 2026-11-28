@@ -10,6 +10,12 @@ public enum FileNaming {
         return f.string(from: date)
     }
 
+    /// The 9:16 copy of a take, next to it: "<take name>-vertical.mov".
+    public static func verticalURL(for take: URL) -> URL {
+        take.deletingLastPathComponent()
+            .appendingPathComponent(take.deletingPathExtension().lastPathComponent + "-vertical.mov")
+    }
+
     /// Returns a URL in `folder` that does not exist yet, appending " (2)", " (3)"... if needed.
     public static func uniqueURL(in folder: URL, base: String, suffix: String = "", ext: String = "mov",
                                  exists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path) }) -> URL {

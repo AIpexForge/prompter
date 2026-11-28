@@ -56,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard plain, code == 49 || code == 125 || code == 126 else { return event }
             let handled = MainActor.assumeIsolated { () -> Bool in
                 if NSApp.modalWindow != nil || NSApp.keyWindow is NSSavePanel { return false }   // Open/Save dialogs keep their keys
+                if NSApp.keyWindow?.sheetParent != nil { return false }   // a sheet (the take player) keeps Space/arrows
                 if NSApp.keyWindow?.firstResponder is NSText { return false }   // typing: let the key through
                 switch code {
                 case 49: app.toggleManualPause()        // Space
