@@ -75,7 +75,9 @@ final class CaptureController: NSObject, @unchecked Sendable {
     func configure(cameraID: String?, micID: String?) {
         sessionQueue.async { [self] in
             session.beginConfiguration()
-            session.sessionPreset = .inputPriority
+            // .inputPriority is iOS-only. On macOS the session honors a custom
+            // activeFormat if the device stays locked through startRunning().
+            var formatLockedDevice: AVCaptureDevice?
             if let v = videoInput { session.removeInput(v); videoInput = nil }
             if let a = audioInput { session.removeInput(a); audioInput = nil }
             storeChosenDimensions(nil)
@@ -86,6 +88,7 @@ final class CaptureController: NSObject, @unchecked Sendable {
                         if session.canAddInput(input) {
                             session.addInput(input); videoInput = input
                             let dims = Self.selectBestFormat(cam, onFailure: { m in self.report(m) })
+                            if dims != nil { formatLockedDevice = cam }
                             storeChosenDimensions(dims)
                         } else {
                             report("Can't add the camera to the session.")
@@ -133,9 +136,8 @@ final class CaptureController: NSObject, @unchecked Sendable {
                 }
             }
             if let conn = movieOutput.connection(with: .video) {
-                if movieOutput.availableVideoCodecTypes.contains(.hevc) {
-                    movieOutput.setOutputSettings([AVVideoCodecKey: AVVideoCodecType.hevc], for: conn)
-                }
+                // availableVideoCodecTypes is iOS-only; HEVC is available on Apple Silicon macOS 15+.
+                movieOutput.setOutputSettings([AVVideoCodecKey: AVVideoCodecType.hevc], for: conn)
                 if conn.isVideoMirroringSupported { conn.automaticallyAdjustsVideoMirroring = false; conn.isVideoMirrored = false }
             }
             session.commitConfiguration()
@@ -146,11 +148,15 @@ final class CaptureController: NSObject, @unchecked Sendable {
                 c.isVideoMirrored = true
             }
             if !session.isRunning { session.startRunning() }
+            // Unlock after startRunning so macOS does not reset the chosen format.
+            formatLockedDevice?.unlockForConfiguration()
         }
     }
 
     /// Highest resolution format at <= 30 fps (prefers 4K), locked to 30 fps.
     /// Returns the chosen dimensions, or nil if there was no candidate or the device could not be locked.
+    /// On success the device is left locked so the caller can unlock after `startRunning()`;
+    /// unlocking earlier lets the macOS session reset the format.
     @discardableResult
     static func selectBestFormat(_ device: AVCaptureDevice, onFailure: (String) -> Void = { _ in }) -> CMVideoDimensions? {
         let candidates = device.formats.filter { f in
@@ -163,14 +169,13 @@ final class CaptureController: NSObject, @unchecked Sendable {
         }) else { return nil }
         do {
             try device.lockForConfiguration()
-            device.activeFormat = best
-            device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: 30)
-            device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: 30)
-            device.unlockForConfiguration()
         } catch {
             onFailure("Can't set the camera format: \(error.localizedDescription)")
             return nil
         }
+        device.activeFormat = best
+        device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: 30)
+        device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: 30)
         return CMVideoFormatDescriptionGetDimensions(best.formatDescription)
     }
 
