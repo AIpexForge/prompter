@@ -1,0 +1,191 @@
+import PrompterCore
+import SwiftUI
+
+/// Renders the script one view per word, wrapped by `FlowLayout`, and keeps the current word at the reading line.
+/// Scrolling follows the current *word*, so a script pasted as one long paragraph still scrolls line by line.
+struct PrompterView: View {
+    @Environment(AppState.self) private var app
+
+    var body: some View {
+        let s = app.settings
+        let state = app.followState
+        let doc = app.document
+        ZStack(alignment: .topTrailing) {
+            Color(hex: s.backgroundColorHex).opacity(s.backgroundOpacity)
+            ScrollViewReader { proxy in
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: s.fontSize * 0.5) {
+                        ForEach(lines(doc), id: \.index) { line in
+                            FlowLayout(spacing: s.fontSize * 0.28, lineSpacing: s.fontSize * 0.25) {
+                                ForEach(line.words, id: \.self) { w in
+                                    WordView(text: doc.words[w].display, style: style(w, state),
+                                             paused: state.isPaused, settings: s)
+                                        .id(WordAnchor(word: w))
+                                }
+                            }
+                        }
+                        if state.isFinished, !doc.words.isEmpty {
+                            Text("\u{2014} end \u{2014}")
+                                .font(.system(size: s.fontSize * 0.6, design: .rounded))
+                                .foregroundStyle(.white.opacity(0.5))
+                                .frame(maxWidth: .infinity)
+                        }
+                        Color.clear.frame(height: 400)   // lets the last lines reach the reading line
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+                }
+                // Words on the same visual row share a y position, so this only moves when the row changes.
+                // While paused the cursor does not move, so nothing scrolls; a manual nudge still does.
+                .onChange(of: state.currentWord, initial: true) { _, word in scroll(proxy, to: word) }
+                .onChange(of: doc) { _, _ in scroll(proxy, to: state.currentWord) }
+            }
+            PrompterToolbar().opacity(app.isHoveringPanel ? 1 : 0)
+        }
+        .overlay(alignment: .topLeading) {
+            if app.isRecording { RecordingBadge(since: app.recordingStartedAt).padding(8) }
+        }
+        .overlay(alignment: .bottom) { LevelBeam(level: app.audioLevelDBFS).frame(height: 3) }
+        .onHover { app.setHoveringPanel($0) }
+    }
+
+    /// Reading line: 30% down from the top of the panel (D10).
+    private func scroll(_ proxy: ScrollViewProxy, to word: Int?) {
+        guard let word else { return }
+        withAnimation(.easeOut(duration: 0.25)) {
+            proxy.scrollTo(WordAnchor(word: word), anchor: UnitPoint(x: 0.5, y: 0.3))
+        }
+    }
+
+    struct Line { let index: Int; let words: [Int] }
+
+    private func lines(_ doc: ScriptDocument) -> [Line] {
+        Dictionary(grouping: doc.words.indices, by: { doc.words[$0].lineIndex })
+            .map { Line(index: $0.key, words: $0.value.sorted()) }
+            .sorted { $0.index < $1.index }
+    }
+
+    private func style(_ index: Int, _ state: FollowState) -> WordView.Style {
+        guard let current = state.currentWord else { return .spoken }   // finished: everything has been read
+        if index < current { return .spoken }
+        if index == current { return .current }
+        return state.lookAhead.contains(index) ? .lookAhead : .upcoming
+    }
+}
+
+/// Scroll target for one word. Its own type, so it cannot collide with the paragraph indices used by `ForEach`.
+struct WordAnchor: Hashable { let word: Int }
+
+/// One script word. Spoken 45%, current bold + highlight colour + underline, look-ahead full colour on a
+/// highlight tint, upcoming 85% (spec §7.5).
+struct WordView: View {
+    enum Style { case spoken, current, lookAhead, upcoming }
+    let text: String
+    let style: Style
+    let paused: Bool
+    let settings: AppSettings
+
+    var body: some View {
+        // The hidden bold copy fixes the word's footprint, so lines do not re-wrap as the bold highlight moves.
+        Text(text).bold().hidden()
+            .overlay(alignment: .leading) { visible.fixedSize() }
+            .font(.system(size: settings.fontSize, design: .rounded))
+            .padding(.horizontal, 2)
+            .background(style == .lookAhead ? Color(hex: settings.highlightColorHex).opacity(0.22) : .clear,
+                        in: RoundedRectangle(cornerRadius: 5))
+    }
+
+    @ViewBuilder private var visible: some View {
+        let base = Color(hex: settings.textColorHex)
+        let highlight = Color(hex: settings.highlightColorHex)
+        switch style {
+        case .spoken: Text(text).foregroundStyle(base.opacity(0.45))
+        case .current:
+            Text(text).bold().underline(true, color: highlight)
+                .foregroundStyle(highlight.opacity(paused ? 0.7 : 1))
+        case .lookAhead: Text(text).foregroundStyle(base)
+        case .upcoming: Text(text).foregroundStyle(base.opacity(0.85))
+        }
+    }
+}
+
+/// Wraps its subviews left to right. The row maths are `FlowMath.place` in PrompterCore (unit-tested).
+struct FlowLayout: Layout {
+    var spacing: CGFloat
+    var lineSpacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        let (placement, sizes) = arrange(subviews, width: width)
+        let used = zip(placement.x, sizes).map { CGFloat($0) + $1.width }.max() ?? 0
+        return CGSize(width: width.isFinite ? width : used, height: CGFloat(placement.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (placement, _) = arrange(subviews, width: bounds.width)
+        for (i, view) in subviews.enumerated() {
+            view.place(at: CGPoint(x: bounds.minX + CGFloat(placement.x[i]), y: bounds.minY + CGFloat(placement.y[i])),
+                       anchor: .topLeading, proposal: .unspecified)
+        }
+    }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat) -> (FlowMath.Placement, [CGSize]) {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let rowHeight = sizes.map(\.height).max() ?? 0
+        let placement = FlowMath.place(widths: sizes.map { Double($0.width) }, rowHeight: Double(rowHeight),
+                                       maxWidth: Double(width), spacing: Double(spacing), lineSpacing: Double(lineSpacing))
+        return (placement, sizes)
+    }
+}
+
+/// Red dot plus elapsed time, shown while recording (a Short must stay under its length limit).
+struct RecordingBadge: View {
+    let since: Date?
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle().fill(.red).frame(width: 10, height: 10)
+            if let since {
+                TimelineView(.periodic(from: since, by: 1)) { context in
+                    let seconds = max(0, Int(context.date.timeIntervalSince(since)))
+                    Text(String(format: "%d:%02d", seconds / 60, seconds % 60)).monospacedDigit()
+                }
+            }
+        }
+        .font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(.white)
+    }
+}
+
+/// Hover toolbar: follow on/off, mode, font size.
+struct PrompterToolbar: View {
+    @Environment(AppState.self) private var app
+    var body: some View {
+        HStack(spacing: 8) {
+            Button { app.toggleManualPause() } label: { Image(systemName: app.followState.isPaused ? "play.fill" : "pause.fill") }
+            Picker("", selection: Binding(get: { app.settings.followMode }, set: { app.setMode($0) })) {
+                Text("Voice").tag(FollowMode.voice); Text("Timed").tag(FollowMode.timed); Text("Manual").tag(FollowMode.manual)
+            }.pickerStyle(.segmented).frame(width: 180)
+            Button { app.settings.fontSize = max(18, app.settings.fontSize - 2) } label: { Image(systemName: "textformat.size.smaller") }
+            Button { app.settings.fontSize = min(72, app.settings.fontSize + 2) } label: { Image(systemName: "textformat.size.larger") }
+        }
+        .buttonStyle(.borderless).padding(6).background(.ultraThinMaterial, in: Capsule()).padding(6)
+    }
+}
+
+/// Thin bar whose width follows the mic level (-60...0 dBFS).
+struct LevelBeam: View {
+    let level: Double
+    var body: some View {
+        GeometryReader { g in
+            Rectangle().fill(.green.opacity(0.8))
+                .frame(width: g.size.width * max(0, min(1, (level + 60) / 60)))
+        }
+    }
+}
+
+extension Color {
+    /// "#RRGGBB" -> Color (falls back to white).
+    init(hex: String) {
+        let v = UInt32(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0xFFFFFF
+        self.init(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+    }
+}

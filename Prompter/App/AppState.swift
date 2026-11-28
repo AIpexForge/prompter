@@ -1,0 +1,225 @@
+import AppKit
+import Foundation
+import Observation
+import PrompterCore
+
+/// Central coordinator: owns settings, devices, capture, speech and the follow engine.
+@MainActor @Observable
+final class AppState {
+    let settings: AppSettings
+    let devices = DeviceCatalog()
+    let permissions = Permissions()
+    @ObservationIgnored let capture = CaptureController()
+    @ObservationIgnored let speech = SpeechFollower()
+    @ObservationIgnored private var engine: FollowEngine
+    @ObservationIgnored private var ticker: Timer?
+    @ObservationIgnored private var hoverPaused = false
+    @ObservationIgnored private var manualPaused = false
+    @ObservationIgnored private var stopAtEndScheduled = false
+
+    private(set) var document: ScriptDocument
+    private(set) var followState: FollowState
+    private(set) var isRecording = false
+    private(set) var recordingStartedAt: Date?
+    private(set) var countdown: Int?
+    private(set) var audioLevelDBFS = -160.0
+    private(set) var banner: String?
+    private(set) var lastSavedURL: URL?
+    private(set) var isHoveringPanel = false
+
+    init(settings: AppSettings = AppSettings()) {
+        self.settings = settings
+        let doc = ScriptDocument(text: settings.scriptText)
+        document = doc
+        engine = FollowEngine(script: doc, mode: settings.followMode, config: settings.followConfig)
+        followState = engine.state
+        wire()
+    }
+
+    // MARK: Setup
+
+    private func wire() {
+        devices.onChange = { [weak self] in self?.devicesChanged() }
+        capture.onAudioBuffer = { [speech] buf in speech.append(buf) }
+        capture.onRecordingFinished = { [weak self] url, error, kept in
+            MainActor.assumeIsolated { self?.recordingFinished(url: url, error: error, kept: kept) }
+        }
+        capture.onError = { [weak self] msg in MainActor.assumeIsolated { self?.banner = msg } }
+        speech.onTranscript = { [weak self] text, epoch, t in
+            guard let self else { return }
+            engine.ingest(transcript: text, epoch: epoch, at: t)
+            publish()
+        }
+        speech.onLevel = { [weak self] db, t in
+            guard let self else { return }
+            audioLevelDBFS = db
+            engine.audioLevel(dbfs: db, at: t)
+        }
+        speech.onGiveUp = { [weak self] msg in self?.banner = msg; self?.setMode(.timed) }
+        ticker = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                engine.tick(at: Date().timeIntervalSinceReferenceDate)
+                publish()
+            }
+        }
+    }
+
+    func start() async {
+        permissions.refresh()
+        if !permissions.allGranted { await permissions.requestAll() }
+        devices.refresh()
+        let cam = DeviceDefaults.pickCamera(saved: settings.cameraID, available: devices.cameras)
+        let mic = DeviceDefaults.pickMic(saved: settings.micID, available: devices.mics)
+        settings.cameraID = cam?.id
+        settings.micID = mic?.id
+        capture.configure(cameraID: cam?.id, micID: mic?.id)
+        setMode(settings.followMode)
+    }
+
+    // MARK: Script & follow
+
+    func setScript(_ text: String) {
+        settings.scriptText = text
+        document = ScriptDocument(text: text)
+        engine = FollowEngine(script: document, mode: settings.followMode, config: settings.followConfig)
+        restartSpeechIfNeeded()
+        publish()
+    }
+
+    func setMode(_ mode: FollowMode) {
+        settings.followMode = mode
+        engine.setMode(mode)
+        restartSpeechIfNeeded()
+        publish()
+    }
+
+    private func restartSpeechIfNeeded() {
+        speech.stop()
+        speech.silenceThresholdDBFS = settings.silenceThresholdDBFS
+        guard settings.followMode == .voice else { return }
+        switch speech.availability {
+        case .ready:
+            // Distinctive words (>= 5 letters) help on-device recognition with jargon/proper nouns.
+            let words = Set(document.words.map(\.display).filter { $0.count >= 5 }
+                .map { $0.trimmingCharacters(in: .punctuationCharacters) })
+            speech.start(contextualStrings: Array(words))
+        case .onDeviceUnavailable:
+            banner = "On-device speech isn't available. Enable Dictation in System Settings to download it. Using Timed scroll."
+            settings.followMode = .timed; engine.setMode(.timed)
+        case .notAuthorized:
+            banner = "Speech Recognition permission is off. Using Timed scroll."
+            settings.followMode = .timed; engine.setMode(.timed)
+        }
+    }
+
+    /// Applies changed follow settings (look-ahead, pause delay, mic sensitivity, WPM) without losing the place.
+    func settingsChanged() {
+        engine.config = settings.followConfig
+        speech.silenceThresholdDBFS = settings.silenceThresholdDBFS
+        publish()
+    }
+
+    func toggleManualPause() { manualPaused.toggle(); applyPause() }
+    func setHoveringPanel(_ hovering: Bool) {
+        isHoveringPanel = hovering
+        hoverPaused = hovering && settings.hoverPauses
+        applyPause()
+    }
+    private func applyPause() { engine.setManualPause(manualPaused || hoverPaused); publish() }
+    func nudge(words: Int) { engine.moveWords(by: words); publish() }
+    func resetScriptPosition() { engine.reset(); publish() }
+
+    private func publish() {
+        let s = engine.state
+        if s != followState { followState = s }
+        // publish() runs ten times a second, so schedule the stop once per take.
+        if s.isFinished, isRecording, settings.stopAtEnd, !stopAtEndScheduled {
+            stopAtEndScheduled = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                MainActor.assumeIsolated { if self?.isRecording == true { self?.stopRecording() } }
+            }
+        }
+    }
+
+    // MARK: Devices
+
+    func selectCamera(_ id: String) { settings.cameraID = id; capture.configure(cameraID: id, micID: settings.micID) }
+    func selectMic(_ id: String) { settings.micID = id; capture.configure(cameraID: settings.cameraID, micID: id) }
+
+    /// A device was plugged in or removed. If the selected camera or mic is gone, say which one and fall back
+    /// to the default choice. (A take in progress is finished by AVFoundation and its file is kept.)
+    private func devicesChanged() {
+        var lost: [String] = []
+        if let id = settings.cameraID, !devices.cameras.contains(where: { $0.id == id }) {
+            lost.append("camera")
+            settings.cameraID = DeviceDefaults.pickCamera(saved: nil, available: devices.cameras)?.id
+        }
+        if let id = settings.micID, !devices.mics.contains(where: { $0.id == id }) {
+            lost.append("microphone")
+            settings.micID = DeviceDefaults.pickMic(saved: nil, available: devices.mics)?.id
+        }
+        guard !lost.isEmpty else { return }
+        banner = "The \(lost.joined(separator: " and ")) was disconnected. Switched to the default device."
+        capture.configure(cameraID: settings.cameraID, micID: settings.micID)
+    }
+
+    // MARK: Recording
+
+    func toggleRecording() { isRecording || countdown != nil ? stopRecording() : startCountdown() }
+
+    private func startCountdown() {
+        let n = settings.countdownSeconds
+        guard n > 0 else { beginRecording(); return }
+        countdown = n
+        Task { @MainActor in
+            for remaining in stride(from: n, to: 0, by: -1) {
+                guard countdown != nil else { return }
+                countdown = remaining
+                try? await Task.sleep(for: .seconds(1))
+            }
+            guard countdown != nil else { return }
+            countdown = nil
+            beginRecording()
+        }
+    }
+
+    private func beginRecording() {
+        let folder = URL(fileURLWithPath: settings.saveFolderPath, isDirectory: true)
+        let url = FileNaming.uniqueURL(in: folder, base: FileNaming.takeBaseName(for: Date()))
+        capture.startRecording(to: url)
+        isRecording = true
+        recordingStartedAt = Date()
+        stopAtEndScheduled = false
+        banner = nil
+    }
+
+    func stopRecording() {
+        if countdown != nil { countdown = nil; return }
+        capture.stopRecording()
+    }
+
+    private func recordingFinished(url: URL, error: Error?, kept: Bool) {
+        isRecording = false
+        recordingStartedAt = nil
+        if let error, !kept { banner = "Recording failed: \(error.localizedDescription)"; return }
+        lastSavedURL = url
+        // A take cut short (disk full, device lost) is kept when playable, and the banner says why it stopped.
+        let note = error.map { " (stopped early: \($0.localizedDescription))" } ?? ""
+        banner = "Saved \(url.lastPathComponent)\(note)"
+        guard settings.makeVerticalCopy else { return }
+        let dest = url.deletingPathExtension().path + "-vertical.mov"
+        let offset = settings.cropOffset
+        Task { @MainActor in
+            do {
+                try await VerticalExporter.export(source: url, to: URL(fileURLWithPath: dest), offset: offset)
+                banner = "Saved \(url.lastPathComponent) + vertical copy\(note)"
+            } catch {
+                banner = "Saved \(url.lastPathComponent)\(note); vertical copy failed: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func revealLastTake() { if let u = lastSavedURL { NSWorkspace.shared.activateFileViewerSelecting([u]) } }
+    func dismissBanner() { banner = nil }
+}
