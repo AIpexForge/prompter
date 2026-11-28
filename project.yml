@@ -17,6 +17,9 @@ targets:
     sources: [Prompter]
     dependencies:
       - package: PrompterCore
+      # Linked by name: the take player (AVPlayerView) needs AVKit loaded at runtime. Auto-linking alone drops it
+      # when no AVKit symbol is used, and the SwiftUI video overlay then aborts (crash of 2026-11-28).
+      - sdk: AVKit.framework
     info:
       path: Prompter/Resources/Info.plist
       properties:

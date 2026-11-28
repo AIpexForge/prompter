@@ -24,11 +24,16 @@ Manual run on George's Mac, about 15 minutes. Build and install first: `make tes
       and the notch, and onto a second display. Resize it. Quit and relaunch: it comes back at the same place and size
       on the same display. Disconnect that display and relaunch: it comes back under the notch. Double-click the grip,
       and Recording > Snap Prompter to Notch: both put it back under the notch.
+- [ ] No crash after Stop: install with `make install` and start the app from Finder or with `open` (not from Xcode: the
+      crash of 2026-11-28 never happens under the debugger). Record 15 s and press Stop. A few seconds later the
+      preview opens and plays; the app keeps running. Do it three times in a row, and once with "Make 9:16 vertical
+      copy" off. `otool -L ~/Applications/Prompter.app/Contents/MacOS/Prompter | grep AVKit` lists AVKit.framework.
 - [ ] Play Last Take: after Stop, the preview opens by itself and plays the vertical copy (the window is 9:16) once
       it is written. Close it (Esc), then "Play Last Take" opens it again; the player controls play, pause and scrub; "Reveal in Finder"
       selects the take and its vertical copy. With "Make 9:16 vertical copy" off, the original plays. With "Show
       preview after recording" off, nothing opens by itself. Start the next take: the preview closes and the new
-      take records normally; the prompter did not follow the playback audio.
+      take records normally; the prompter did not follow the playback audio. After closing the preview the take can
+      be renamed or moved to the Trash in Finder at once (the player let go of the file).
 - [ ] Smooth meter: talk normally. The green level bars (panel bottom edge and main window) rise quickly, fall
       smoothly, show a small peak tick, and drop to empty in silence. A pause is still detected after the usual 1.2 s.
 - [ ] Hide check (informational only): a screenshot with Cmd-Shift-4 and a QuickTime screen recording. Record whether the panel shows up.

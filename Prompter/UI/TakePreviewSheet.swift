@@ -1,5 +1,4 @@
 @preconcurrency import AVFoundation
-import AVKit
 import SwiftUI
 
 /// Plays a saved take inside the app, with the standard player controls. The player is made when the sheet
@@ -17,7 +16,7 @@ struct TakePreviewSheet: View {
             Text(url.lastPathComponent).font(.headline)
             ZStack {
                 Color.black
-                if let player { VideoPlayer(player: player) }
+                if let player { TakePlayer(player: player) }
             }
             .frame(width: isVertical ? 360 : 720, height: isVertical ? 640 : 405)
             HStack {
@@ -37,5 +36,25 @@ struct TakePreviewSheet: View {
             player?.replaceCurrentItem(with: nil)   // releases the file
             player = nil
         }
+    }
+}
+
+/// The AppKit take player (`TakePlayerNSView`, an `AVPlayerView`) in SwiftUI. Not SwiftUI's `VideoPlayer`, and no
+/// AVKit import in this file: see `TakePlayerNSView` for why.
+private struct TakePlayer: NSViewRepresentable {
+    let player: AVPlayer
+
+    func makeNSView(context: Context) -> TakePlayerNSView {
+        let view = TakePlayerNSView(frame: .zero)
+        view.player = player
+        return view
+    }
+
+    func updateNSView(_ nsView: TakePlayerNSView, context: Context) {
+        nsView.player = player
+    }
+
+    static func dismantleNSView(_ nsView: TakePlayerNSView, coordinator: ()) {
+        nsView.player = nil   // the view lets go of the player, and with it the file
     }
 }
