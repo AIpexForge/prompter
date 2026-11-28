@@ -355,4 +355,72 @@ final class FollowEngineTests: XCTestCase {
         p.tick(at: 0); p.tick(at: 3)
         XCTAssertNil(p.state.currentWord)
     }
+
+    // MARK: Reset when a recording starts ("the teleprompter needs to reset when I start recording")
+
+    func testResetForRecordingGoesBackToTheFirstWord() {
+        var e = FollowEngine(script: doc)
+        e.ingest(transcript: "today i want to show you how", epoch: 0, at: 1)
+        XCTAssertEqual(e.cursor, 7)
+        e.resetForRecording()
+        XCTAssertEqual(e.state.cursor, 0)
+        XCTAssertEqual(e.state.currentWord, 0)
+        XCTAssertFalse(e.state.isFinished)
+        // The scroll follows: the first row is the one pinned to the top.
+        XCTAssertEqual(ReadingLine.pinnedWord(current: e.state.currentWord, wordCount: doc.words.count), 0)
+    }
+
+    func testResetForRecordingClearsAManualPause() {
+        var e = FollowEngine(script: doc)
+        e.ingest(transcript: "today i want", epoch: 0, at: 1)
+        e.setManualPause(true)
+        XCTAssertTrue(e.state.isPaused)
+        e.resetForRecording()
+        XCTAssertFalse(e.manualPause)
+        XCTAssertFalse(e.state.isPaused)
+        e.ingest(transcript: "today i", epoch: 1, at: 1.5)   // and it follows the take from the top
+        XCTAssertEqual(e.cursor, 2)
+    }
+
+    func testResetForRecordingAfterTheScriptWasReadToTheEnd() {
+        var e = FollowEngine(script: doc)
+        e.ingest(transcript: "today i want to show you how i built a free teleprompter for my mac", epoch: 0, at: 5)
+        XCTAssertTrue(e.state.isFinished)
+        e.resetForRecording()
+        XCTAssertFalse(e.state.isFinished)
+        XCTAssertEqual(e.state.currentWord, 0)
+    }
+
+    func testWordsHeardBeforeTheRecordingAreNotEvidence() {
+        var e = FollowEngine(script: doc)
+        e.ingest(transcript: "today i want to show you how", epoch: 0, at: 1)
+        e.resetForRecording()
+        // The task from before revises its transcript and reports late: nothing moves.
+        e.ingest(transcript: "today I want to so you how", epoch: 0, at: 1.2)
+        e.ingest(transcript: "today i want to show you how", epoch: 0, at: 1.3)
+        XCTAssertEqual(e.cursor, 0)
+    }
+
+    func testANewTaskGetsNoContextFromBeforeTheRecording() {
+        var e = FollowEngine(script: doc)
+        e.ingest(transcript: "today i want to show you how", epoch: 0, at: 1)
+        e.resetForRecording()
+        // A stray "I" in the fresh task. With "show you how" still in mind it would read as the next word of
+        // the old place ("... show you how I") and throw the cursor back mid-script.
+        e.ingest(transcript: "i", epoch: 1, at: 3)
+        XCTAssertEqual(e.cursor, 0)
+        e.ingest(transcript: "today i want", epoch: 2, at: 6)
+        XCTAssertEqual(e.cursor, 3)
+    }
+
+    func testTimedModeStartsOverFromTheFirstWord() {
+        var e = FollowEngine(script: doc, mode: .timed)
+        e.tick(at: 0); e.tick(at: 2)   // 150 wpm: 5 words in 2 s
+        XCTAssertEqual(e.cursor, 5)
+        e.tick(at: 2.3)                // three quarters of the next word
+        e.resetForRecording()
+        XCTAssertEqual(e.cursor, 0)
+        e.tick(at: 2.5)                // half a word since the reset: the earlier three quarters are gone
+        XCTAssertEqual(e.cursor, 0)
+    }
 }

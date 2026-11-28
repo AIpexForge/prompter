@@ -49,6 +49,10 @@ public struct FollowEngine: Sendable {
     /// First tokens of a transcript whose words were discarded (manual move, mode switch). Those words never moved
     /// the cursor, so they can land past `heardCursor`; a transcript starting the same way is their rewrite.
     private var discardedLead: [String] = []
+    /// Leading tokens of the current epoch that were heard before a recording started: they are not even context.
+    private var contextFloor = 0
+    /// Set when a recording starts: the next task must not take the task before it as context.
+    private var contextCut = false
     private var lastTokenTime = -Double.infinity
     private var lastLoudTime = -Double.infinity
     private var lastLevelTime = -Double.infinity
@@ -72,7 +76,9 @@ public struct FollowEngine: Sendable {
         guard epoch >= self.epoch else { return }
         let tokens = Normalizer.transcriptTokens(transcript)
         if epoch != self.epoch {
-            previousTail = Array((previousTail + epochTokens).suffix(config.aligner.hypothesisWindow))
+            previousTail = contextCut ? [] : Array((previousTail + epochTokens).suffix(config.aligner.hypothesisWindow))
+            contextCut = false
+            contextFloor = 0
             self.epoch = epoch
             epochTokens = []
             consumed = 0
@@ -87,6 +93,7 @@ public struct FollowEngine: Sendable {
             previousTail = []
             consumed = 0
             discardedLead = []
+            contextFloor = 0
         }
         let grew = tokens.count > epochTokens.count || tokens.last != epochTokens.last
         epochTokens = tokens
@@ -96,7 +103,7 @@ public struct FollowEngine: Sendable {
         let fresh = tokens.count - consumed
         if fresh > 0 {
             // Only tokens past the high-water mark are evidence; older ones only give context.
-            let hypothesis = Array((previousTail + tokens).suffix(window))
+            let hypothesis = Array((previousTail + tokens.dropFirst(min(contextFloor, tokens.count))).suffix(window))
             if let r = aligner.align(script: script.tokens, cursor: cursor, hypothesis: hypothesis, newTokens: fresh) {
                 follow(r, tokens: tokens)
             }
@@ -193,6 +200,18 @@ public struct FollowEngine: Sendable {
     public mutating func reset() {
         cursor = 0; timedCarry = 0
         discardHeardTokens()
+    }
+
+    /// A recording starts: the take is read from the top. Back to the first word, a manual pause is lifted, and
+    /// nothing heard before this moment counts any more, neither as evidence nor as context for what comes next.
+    public mutating func resetForRecording() {
+        cursor = 0
+        timedCarry = 0
+        heardCursor = 0
+        manualPause = false
+        discardHeardTokens()
+        contextFloor = epochTokens.count
+        contextCut = true
     }
 
     private mutating func discardHeardTokens() {

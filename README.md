@@ -61,6 +61,9 @@ The line to read is always the top line: in Voice and Timed mode the row with th
 the top of the panel and the text moves up a row at a time. In Manual mode the trackpad scrolls the text and the
 Up / Down keys move the highlight.
 
+Pressing Record puts the prompter back at the first word of the script and lifts a pause, so every take starts from
+the top.
+
 Hover the panel to show its toolbar and the grip at its top edge. Drag the grip to put the panel anywhere: over
 the menu bar and the notch, or on another display. It comes back at the same place and size on the same display
 after a relaunch, and under the notch if that display is gone. Double-click the grip, or choose Recording > Snap

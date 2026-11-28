@@ -32,6 +32,13 @@ Manual run on George's Mac, about 15 minutes. Build and install first: `make tes
 - [ ] The same in Timed mode: the text moves up one row at a time at the set pace, the current row on top.
 - [ ] Re-pin: scroll the text away with the trackpad, then press Cmd-0: the first row is back on top. Press ↓ and ↑:
       the row with the highlight is on top each time. Change the font size and resize the panel: still on top.
+- [ ] Record starts from the top: read to the middle of the script (highlight mid-script, text scrolled), press Space
+      to pause, then press Record. At once, before the countdown's first number is gone, the highlight is on the
+      first word, the first row is at the top of the panel and the prompter is no longer paused; reading the first
+      line after the countdown is followed. The same with Cmd-R, with Ctrl-Option-Cmd-R from another app, with the
+      countdown set to Off, in Timed mode (it starts over at the first word), and after a take that reached
+      "— end —". With the pointer resting on the panel when Record is pressed, the take is still followed.
+      Stop does not move the reading place; cancelling the countdown leaves it at the first word.
 - [ ] Manual mode: the trackpad scrolls the text freely and it stays where you leave it; ↑ / ↓ move the highlight and
       put its row on top.
 - [ ] Hover: with "Hovering over the prompter pauses it" on, the highlight stops while the pointer is over the panel

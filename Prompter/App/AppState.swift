@@ -204,6 +204,7 @@ final class AppState {
 
     private func startCountdown() {
         closePreview()   // never play a take back into the next one
+        resetPrompterForTake()   // once, here: also the start of the take when the countdown is off
         let n = settings.countdownSeconds
         guard n > 0 else { beginRecording(); return }
         // One countdown at a time: Cancel then Record within a second must not leave the old loop running.
@@ -219,6 +220,19 @@ final class AppState {
             countdown = nil
             beginRecording()
         }
+    }
+
+    /// A take is read from the top: when Record is pressed (before the countdown), the prompter goes back to the
+    /// first word with its row pinned at the top, a pause left on is lifted, and nothing heard so far counts.
+    private func resetPrompterForTake() {
+        isManuallyPaused = false
+        // The pointer may still rest on the panel (a click on its toolbar, a hotkey pressed there): that must not
+        // pause the take from its first second. Hover pauses again once the pointer has left and come back.
+        hoverPaused = false
+        engine.resetForRecording()
+        restartSpeechIfNeeded()   // a fresh recognition task: what the old one still reports is not this take
+        scrollRequest += 1
+        publish()
     }
 
     private func beginRecording() {
