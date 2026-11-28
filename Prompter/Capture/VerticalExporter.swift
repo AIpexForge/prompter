@@ -8,7 +8,8 @@ enum VerticalExporter {
     static func export(source: URL, to destination: URL, offset: Double) async throws {
         let asset = AVURLAsset(url: source)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw ExportError.noVideoTrack }
-        let (natural, transform, duration) = try await track.load(.naturalSize, .preferredTransform, .timeRange)
+        let (natural, transform) = try await track.load(.naturalSize, .preferredTransform)
+        let total = try await asset.load(.duration)
         let size = natural.applying(transform)
         let srcW = abs(size.width), srcH = abs(size.height)
         let crop = CropMath.verticalCrop(width: Double(srcW), height: Double(srcH), offset: offset)
@@ -23,7 +24,8 @@ enum VerticalExporter {
             .concatenating(CGAffineTransform(translationX: CGFloat(place.dx), y: CGFloat(place.dy)))
         layer.setTransform(t, at: .zero)
         let instruction = AVMutableVideoCompositionInstruction()
-        instruction.timeRange = duration
+        // Instructions must cover the whole asset timeline (audio can run a few ms past the video).
+        instruction.timeRange = CMTimeRange(start: .zero, duration: total)
         instruction.layerInstructions = [layer]
         let composition = AVMutableVideoComposition()
         composition.renderSize = renderSize
